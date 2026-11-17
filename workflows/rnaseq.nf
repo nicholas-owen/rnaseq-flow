@@ -865,6 +865,16 @@ workflow RNASEQ {
     else if (params.stop_at == 'DE')     run_level = 3
     else if (params.stop_at == 'GSEA')   run_level = 4
     
+    // The reads every aligner consumes, declared here and assigned once
+    // trimming has run. Each aligner takes this rather than FASTP.out.reads
+    // directly, so a step inserted between trimming and alignment -- UMI
+    // extraction, rRNA removal, contaminant filtering -- is one reassignment
+    // instead of four call-site edits that all have to agree. Three of the
+    // four are easy to update and the fourth is easy to forget, which is the
+    // kind of split that produces a route quietly running on untreated reads.
+    // See working_docs/plan-adopt-from-nf-core-2026-11-01.md, phase 0.1.
+    ch_analysis_reads = channel.empty()
+
     //
     // MODULE: FastQC (Raw) (Level >= 1)
     //
@@ -877,6 +887,8 @@ workflow RNASEQ {
         //
         FASTP ( ch_reads )
         ch_versions = ch_versions.mix(FASTP.out.versions.first())
+
+        ch_analysis_reads = FASTP.out.reads
     }
 
     //
@@ -983,7 +995,7 @@ workflow RNASEQ {
     if (run_level >= 2 && !from_counts) {
         if (params.aligner == 'star') {
             if (!params.star_index) error "STAR index not provided via --star_index"
-            STAR_ALIGN( FASTP.out.reads, file(params.star_index), file(params.gtf) ) 
+            STAR_ALIGN( ch_analysis_reads, file(params.star_index), file(params.gtf) ) 
             ch_versions = ch_versions.mix(STAR_ALIGN.out.versions.first())
             ch_align_results = ch_align_results.mix(STAR_ALIGN.out.log_final.collect { row -> row[1] })
             ch_bams = STAR_ALIGN.out.bam
@@ -1001,7 +1013,7 @@ workflow RNASEQ {
         }
         else if (params.aligner == 'hisat2') {
             if (!params.hisat2_index) error "HISAT2 index not provided via --hisat2_index"
-            HISAT2_ALIGN( FASTP.out.reads, file(params.hisat2_index) )
+            HISAT2_ALIGN( ch_analysis_reads, file(params.hisat2_index) )
             ch_versions = ch_versions.mix(HISAT2_ALIGN.out.versions.first())
             ch_align_results = ch_align_results.mix(HISAT2_ALIGN.out.summary.collect { row -> row[1] })
             ch_bams = HISAT2_ALIGN.out.bam
@@ -1022,7 +1034,7 @@ workflow RNASEQ {
                 log.warn msg
                 notices.add(msg)
             }
-            SALMON_QUANT( FASTP.out.reads, file(params.salmon_index) )
+            SALMON_QUANT( ch_analysis_reads, file(params.salmon_index) )
             ch_versions = ch_versions.mix(SALMON_QUANT.out.versions.first())
             ch_align_results = ch_align_results.mix(SALMON_QUANT.out.results.collect { row -> row[1] })
             // Sorted, because collect() emits in task-completion order and that
@@ -1067,7 +1079,7 @@ workflow RNASEQ {
                 log.warn msg
                 notices.add(msg)
             }
-            KALLISTO_QUANT( FASTP.out.reads, file(params.kallisto_index) )
+            KALLISTO_QUANT( ch_analysis_reads, file(params.kallisto_index) )
             ch_versions = ch_versions.mix(KALLISTO_QUANT.out.versions.first())
             ch_align_results = ch_align_results.mix(KALLISTO_QUANT.out.results.collect { row -> row[1] })
             // Sorted for a stable task hash; see the Salmon branch above.

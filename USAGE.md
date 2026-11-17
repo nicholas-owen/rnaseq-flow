@@ -1045,6 +1045,16 @@ Run it from a login node inside `screen`/`tmux`, or as a small submitted job, so
 the Nextflow head process survives your session while the work runs on compute
 nodes.
 
+> **Not yet run against a live scheduler** (checked 2026-11-17). The profile
+> parses, resolves and accepts its parameters, but no job has been through
+> `sbatch` with it. Before a long run on a new cluster, submit a stub and read
+> what was actually asked for:
+>
+> ```bash
+> nextflow run main.nf -profile slurm,test -stub-run --slurm_partition <partition> --input samplesheet.csv --aligner star --star_index <dir> --gtf <gtf> --outdir /tmp/slurm_check
+> grep -h '^#SBATCH' work/*/*/.command.run | sort -u
+> ```
+
 Four settings point it at your site. Each is optional, and an unset one is not
 emitted at all, so the cluster's own default applies:
 
