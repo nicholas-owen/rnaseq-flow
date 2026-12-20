@@ -943,6 +943,54 @@ index_build_row <- if (is.na(index_build_mode)) {
   row("Index build", esc(index_build_mode))
 }
 
+# What happened to the reads before alignment, when either optional step ran.
+# Absent from the manifest on an ordinary run, and then these rows are not
+# shown at all rather than appearing as two "not recorded" lines.
+#
+# The UMI pattern is spelled out because it is the one setting here that can be
+# wrong without anything failing: umi_tools deduplicates on the bases it was
+# told to take, so a reader checking this report against the kit's datasheet is
+# the only check there is. The deduplication row says explicitly when the UMI
+# was extracted and then not used, which is what a pseudo-aligner run does.
+rp <- manifest$analysis$read_processing
+rp_rows <- character(0)
+
+if (length(rp) > 0) {
+  if (isTRUE(rp$umi)) {
+    pat <- if (!is.null(rp$bc_pattern)) {
+      p <- paste0("<code>", esc(rp$bc_pattern), "</code>")
+      if (!is.null(rp$bc_pattern2)) {
+        paste0(p, " (read 1), <code>", esc(rp$bc_pattern2), "</code> (read 2)")
+      } else p
+    } else {
+      or_unrecorded(NA_character_)
+    }
+    rp_rows <- c(rp_rows, row("UMI pattern", pat))
+    rp_rows <- c(rp_rows, row("Deduplication",
+      if (isTRUE(rp$dedup_applied)) {
+        paste0("umi_tools dedup, <code>", no_smart(paste0("--method=", rp$dedup_method)),
+               "</code>, on the aligned BAM")
+      } else {
+        paste0("<strong>not applied.</strong> The UMI was extracted into the read ",
+               "name, but deduplication needs a BAM and this route produces none, ",
+               "so PCR duplicates were counted.")
+      }))
+  }
+  if (isTRUE(rp$remove_rrna)) {
+    # The whole path, not basename(): --rrna_fasta is often a glob, and
+    # basename('references/rrna/*.fasta') is '*.fasta', which says nothing about
+    # which database was used. It is in <code>, so it wraps.
+    ref <- if (!is.null(rp$rrna_reference)) {
+      paste0("<code>", esc(rp$rrna_reference), "</code>")
+    } else {
+      or_unrecorded(NA_character_)
+    }
+    rp_rows <- c(rp_rows, row("rRNA removal",
+      paste0("SortMeRNA against ", ref,
+             "; only the non-rRNA reads were aligned")))
+  }
+}
+
 rows <- c(
   invocation,
   group("Execution"),
@@ -957,6 +1005,7 @@ rows <- c(
   row("Aligner",        or_unrecorded(mf("analysis", "aligner"))),
   row("Quantification", or_unrecorded(mf("analysis", "quantification"))),
   row("Strandedness",   or_unrecorded(mf("analysis", "strandedness"))),
+  rp_rows,
   row("Design",         paste0("<code>", or_unrecorded(mf("analysis", "design")), "</code>")),
   # The denominator of every contrast: without it a reader cannot tell which way
   # a positive fold change points.
@@ -1285,6 +1334,169 @@ if (!qc_ok && have_mqc) {
 # The caption is rendered as HTML, so the entity resolves; a literal em-dash
 # would come through as <U+2014> (see the note in run-overview-facts).
 nice_table(stats_df, "MultiQC general statistics &mdash; one row per sample.")
+```
+
+```{r dup-load, include=FALSE}
+# What the duplication figures mean, rather than only what they are.
+#
+# Both numbers come from the table above: MultiQC carries Picard's overall rate
+# and dupRadar's fitted intercept, so this section needs no input of its own.
+# The columns are matched on the metric name at the end, since the module part
+# in front follows the titles in assets/multiqc_config.yml.
+#
+# The comparison points are the two libraries dupRadar ships as a good and a
+# failed experiment (dupRadar_examples, dm and dm.bad, both ENCODE). Values are
+# duprateExpFit() on each, run in the pipeline's dupRadar 1.40.0 container. They
+# are used instead of a cutoff because none has been published, and they show
+# why the overall rate is not enough: 65% and 67% of reads are duplicates, so it
+# does not separate the failed library from the good one, and the intercept does.
+#
+# The share of duplicates falling in highly expressed genes looks like a more
+# readable statistic and is not used, because it points the wrong way: 69% in
+# the good library, 94% in the failed one.
+DUP_GOOD   <- 0.0408
+DUP_FAILED <- 0.4904
+# Samples between the two are split at the geometric midpoint, 0.141, because
+# the intercept is an odds. Halfway by subtraction would be 0.27, and would call
+# a library with six times the good example's odds close to it.
+DUP_MIDDLE <- sqrt(DUP_GOOD * DUP_FAILED)
+
+dup <- NULL
+if (qc_ok) {
+  dup_col <- function(pat) {
+    hit <- grep(pat, names(stats_df), value = TRUE)
+    if (length(hit)) suppressWarnings(as.numeric(stats_df[[hit[1]]]))
+    else rep(NA_real_, nrow(stats_df))
+  }
+  dup <- data.frame(sample    = as.character(stats_df[[1]]),
+                    overall   = 100 * dup_col("PERCENT_DUPLICATION$"),
+                    intercept = dup_col("dupradar_intercept$"),
+                    stringsAsFactors = FALSE)
+  # FastQC contributes a row per FASTQ, and those carry neither number.
+  dup <- dup[!is.na(dup$overall) | !is.na(dup$intercept), , drop = FALSE]
+  # The intercept is an odds; this is the rate it stands for.
+  dup$low_rate <- 100 * dup$intercept / (1 + dup$intercept)
+  dup$reading  <- ifelse(is.na(dup$intercept),         "No fit",
+                  ifelse(dup$intercept <= DUP_GOOD,    "At or below the good example",
+                  ifelse(dup$intercept >= DUP_FAILED,  "At or above the failed example",
+                  ifelse(dup$intercept <= DUP_MIDDLE,  "Between, much closer to the good example",
+                                                       "Between, well above the good example"))))
+  dup <- dup[order(-dup$intercept, dup$sample), , drop = FALSE]
+}
+dup_ok <- !is.null(dup) && nrow(dup) > 0
+```
+
+```{r dup-text, eval=dup_ok, results="asis"}
+# Every name here starts with dup_ because chunks share one environment: a
+# helper called count() replaced dplyr's for the rest of the report.
+dup_num <- function(x) {
+  format(signif(x, 2), scientific = FALSE, drop0trailing = TRUE, trim = TRUE)
+}
+dup_span <- function(x, unit = "") {
+  x <- x[!is.na(x)]
+  lo <- dup_num(min(x)); hi <- dup_num(max(x))
+  if (lo == hi) paste0(lo, unit) else paste0(lo, unit, " to ", hi, unit)
+}
+# Samples by name, with the intercept, capped so a large cohort stays readable.
+dup_named <- function(d, n = 8) {
+  s <- paste0("`", d$sample, "` (", vapply(d$intercept, dup_num, ""), ")")
+  if (length(s) > n) s <- c(s[seq_len(n)], paste(length(s) - n, "more"))
+  paste(s, collapse = ", ")
+}
+dup_count <- function(d) {
+  paste0(nrow(d), " of ", nrow(dup_fit), if (nrow(dup_fit) == 1) " sample" else " samples",
+         if (nrow(dup_nofit) > 0) " with a fit" else "")
+}
+
+dup_fit   <- dup[!is.na(dup$intercept), , drop = FALSE]
+dup_low   <- dup_fit[dup_fit$intercept <= DUP_GOOD, , drop = FALSE]
+dup_high  <- dup_fit[dup_fit$intercept >= DUP_FAILED, , drop = FALSE]
+dup_near  <- dup_fit[dup_fit$intercept > DUP_GOOD & dup_fit$intercept <= DUP_MIDDLE, ,
+                    drop = FALSE]
+dup_mid   <- dup_fit[dup_fit$intercept > DUP_MIDDLE & dup_fit$intercept < DUP_FAILED, ,
+                    drop = FALSE]
+dup_nofit <- dup[is.na(dup$intercept), , drop = FALSE]
+dup_umi   <- isTRUE(manifest$analysis$read_processing$dedup_applied)
+
+cat("\n## Library duplication\n\n")
+
+if (any(!is.na(dup$overall))) {
+  cat("Picard marked ", dup_span(dup$overall, "%"), " of reads as duplicates. ",
+      "That figure cannot say why. Reads share a position when a gene is highly ",
+      "expressed, and also when a library was over-amplified in PCR. ", sep = "")
+}
+cat("dupRadar tells the two apart by looking at weakly expressed genes, where ",
+    "reads should rarely coincide by chance.\n\n", sep = "")
+
+if (nrow(dup_fit) > 0) {
+  cat("Its intercept is the odds of a read being a duplicate at 1 read per ",
+      "kilobase. Here it is ", dup_span(dup_fit$intercept),
+      ", a duplicate rate of ", dup_span(dup_fit$low_rate, "%"), ". ",
+      if (nrow(dup_fit) > 1) paste0("The highest is `", dup_fit$sample[1], "`. ") else "",
+      "For scale, dupRadar ships one good and one failed ENCODE library ",
+      "([Sayols et al. 2016](https://doi.org/10.1186/s12859-016-1276-2)). ",
+      "Their overall rates are almost the same, 65% and 67%. Their intercepts ",
+      "are 0.04 and 0.49.\n\n", sep = "")
+}
+
+if (nrow(dup_low) > 0) {
+  cat("**", if (nrow(dup_low) == nrow(dup) && nrow(dup) > 1) {
+        paste("All", nrow(dup), "samples are")
+      } else {
+        paste(dup_count(dup_low), if (nrow(dup_low) == 1) "is" else "are")
+      },
+      " at or below the good example.** Duplication there follows expression, ",
+      "with no sign of a PCR problem.\n\n", sep = "")
+}
+if (nrow(dup_near) > 0) {
+  cat("**", dup_count(dup_near), if (nrow(dup_near) == 1) " falls" else " fall",
+      " between the two, much closer to the good example:** ", dup_named(dup_near),
+      ". At 1 read per kilobase about ", dup_span(dup_near$low_rate, "%"),
+      " of reads are duplicates, so there is some PCR duplication, but far less ",
+      "than the 33% in the failed library.\n\n", sep = "")
+}
+if (nrow(dup_mid) > 0) {
+  cat("**", dup_count(dup_mid), if (nrow(dup_mid) == 1) " falls" else " fall",
+      " between the two, well above the good example:** ", dup_named(dup_mid),
+      ". Expression does not explain all of ",
+      "the duplication. Compare the density plots with the rest of the cohort ",
+      "before deciding anything.\n\n", sep = "")
+}
+if (nrow(dup_high) > 0) {
+  cat("**", dup_count(dup_high), if (nrow(dup_high) == 1) " is" else " are",
+      " at or above the failed example:** ", dup_named(dup_high), ". Weakly expressed ",
+      "genes are already heavily duplicated, which is what over-amplification ",
+      "looks like. Check the input amount and the number of PCR cycles.",
+      if (!dup_umi) paste0(" Filtering the duplicates out is not a fix: ",
+        "[Parekh et al. 2016](https://doi.org/10.1038/srep25533) found that it ",
+        "can worsen the power and false discovery rate of differential expression."),
+      "\n\n", sep = "")
+}
+if (nrow(dup_nofit) > 0) {
+  cat("The fit failed for ", paste0("`", dup_nofit$sample, "`", collapse = ", "),
+      ", usually because too few genes are expressed, so there is no intercept ",
+      "to read.\n\n", sep = "")
+}
+if (dup_umi) {
+  cat("This was measured before UMI deduplication, so it describes the library ",
+      "preparation. The counts in this report come from the deduplicated reads.\n\n",
+      sep = "")
+}
+cat("The two examples are reference points, not published cutoffs. Depth matters ",
+    "as well: a shallow or subsampled library shows fewer duplicates of both ",
+    "kinds. An outlier among samples of similar depth says more than any single ",
+    "value. The plot behind each intercept is in `dupradar/`.\n\n", sep = "")
+```
+
+```{r dup-table, eval=dup_ok}
+nice_table(
+  data.frame(Sample                        = dup$sample,
+             `Duplicates overall (%)`      = signif(dup$overall, 3),
+             Intercept                     = signif(dup$intercept, 2),
+             `Duplicates at 1 read/kb (%)` = signif(dup$low_rate, 2),
+             `Against dupRadar's examples` = dup$reading,
+             check.names = FALSE),
+  "Duplication per sample, highest intercept first.")
 ```
 
 # Differential expression
@@ -3206,6 +3418,10 @@ aligner   <- mf("analysis", "aligner")
 bam_route <- !is.na(aligner) && aligner %in% c("star", "hisat2")
 tx_route  <- !is.na(aligner) && aligner %in% c("salmon", "kallisto")
 optional  <- unlist(manifest$analysis$optional)
+# Set again here rather than relied on from the overview chunk above, which is
+# gated on have_manifest and so leaves it undefined for a results directory
+# with no manifest. NULL$x is NULL, so this is safe when there is none.
+rp        <- manifest$analysis$read_processing
 
 frow <- function(group, name, desc, path) {
   data.frame(group = group, name = name, desc = desc, path = path,
@@ -3249,9 +3465,31 @@ if (!identical(mf("analysis", "entry"), "count matrix")) {
   add("Quality control", "FastQC", "Per-sample raw read quality", "fastqc/")
   add("Quality control", "fastp", "Adapter and quality trimming reports", "fastp/")
 }
+# Only when the step ran. Logs rather than FASTQs in both cases: fastp already
+# publishes the trimmed reads, and a second and third copy of every read file
+# would roughly triple a run's FASTQ storage.
+if (isTRUE(rp$umi)) {
+  add("Quality control", "umi_tools",
+      if (isTRUE(rp$dedup_applied)) {
+        "UMI extraction and deduplication logs, and the deduplicated BAM"
+      } else {
+        "UMI extraction logs (no deduplication on this route)"
+      },
+      "umitools/")
+}
+if (isTRUE(rp$remove_rrna)) {
+  add("Quality control", "SortMeRNA",
+      "How much of each library was rRNA, and how much went forward",
+      "sortmerna/")
+}
 if (bam_route) {
   add("Quality control", "RSeQC",
       "Strandedness inference, read distribution and gene-body coverage", "rseqc/")
+}
+if (dup_ok) {
+  add("Quality control", "dupRadar",
+      "Duplication against expression per sample, Picard metrics, and a reproduce/ folder",
+      "dupradar/")
 }
 
 if (!is.na(aligner)) {

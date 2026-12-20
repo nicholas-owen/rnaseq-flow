@@ -11,12 +11,15 @@ process GTF2BED {
     path script
 
     output:
-    path "*.bed", emit: bed
+    path "${gtf.baseName}.bed"         , emit: bed
+    // The same annotation, or a fixed 5,000 transcripts of it when it is large.
+    // Read by geneBody_coverage.py only; see genebody_subset() in the script.
+    path "${gtf.baseName}.genebody.bed", emit: genebody_bed
     path "versions.yml", emit: versions
 
     script:
     """
-    python3 ${script} ${gtf} > ${gtf.baseName}.bed
+    python3 ${script} ${gtf} ${gtf.baseName}.genebody.bed > ${gtf.baseName}.bed
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -27,6 +30,7 @@ process GTF2BED {
     stub:
     """
     touch ${gtf.baseName}.bed
+    touch ${gtf.baseName}.genebody.bed
     touch versions.yml
     """
 }

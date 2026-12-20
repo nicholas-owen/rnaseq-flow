@@ -1,0 +1,15 @@
+{
+  "name": "rnaseq-flow-user-guide",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Generators for the rnaseq-flow Word user guide and the static workflow map.",
+  "scripts": {
+    "build": "node build_map.js --png && node build_user_guide.js",
+    "build:map": "node build_map.js --png",
+    "build:guide": "node build_user_guide.js"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "docx": "^9.6.1"
+  }
+}

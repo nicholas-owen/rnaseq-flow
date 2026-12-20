@@ -17,6 +17,15 @@ include { GPROFILER     } from '../modules/local/gprofiler'
 include { GTF2BED       } from '../modules/local/gtf2bed'
 include { RSEQC         } from '../modules/local/rseqc'
 include { SAMTOOLS_INDEX} from '../modules/local/samtools_index'
+include { UMITOOLS_EXTRACT } from '../modules/local/umitools_extract'
+include { UMITOOLS_DEDUP   } from '../modules/local/umitools_dedup'
+include { SORTMERNA        } from '../modules/local/sortmerna'
+// A second index, because deduplication rewrites the BAM and the .bai from the
+// first one no longer matches it. Everything after dedup (RSeQC, bigWig, rMATS)
+// takes the indexed pair, so the pair has to be rebuilt rather than carried.
+include { SAMTOOLS_INDEX as SAMTOOLS_INDEX_DEDUP } from '../modules/local/samtools_index'
+include { PICARD_MARKDUPLICATES } from '../modules/local/picard_markduplicates'
+include { DUPRADAR              } from '../modules/local/dupradar'
 include { BAM_TO_BIGWIG } from '../modules/local/bam_to_bigwig'
 include { RMATS         } from '../modules/local/rmats'
 include { STAR_FUSION   } from '../modules/local/star_fusion'
@@ -700,6 +709,32 @@ def buildRunManifest(design, notices) {
     if (params.diffsplice)     optional.add('differential splicing (edgeR diffSplice)')
     if (params.ctat_lib)       optional.add('fusion calling (STAR-Fusion)')
 
+    // What happened to the reads between trimming and alignment, when anything
+    // did. Null on an ordinary run, and the report skips the group, the same
+    // way `project` does.
+    //
+    // The UMI pattern belongs here rather than only in the command line,
+    // because a wrong pattern is the one mistake in this step that produces a
+    // clean run and wrong numbers: umi_tools deduplicates on whatever bases it
+    // was told to take, and nothing downstream can tell. A reader holding only
+    // the results can at least check the pattern against the kit.
+    //
+    // dedup_applied is separate from `umi` on purpose. Extraction always runs;
+    // deduplication needs a BAM. A Salmon run with --umi records umi: true and
+    // dedup_applied: false, which is the honest version of what happened.
+    def read_processing = null
+    if (!from_counts && (params.umi || params.remove_rrna)) {
+        read_processing = [
+            umi           : params.umi as boolean,
+            bc_pattern    : params.umi ? params.umitools_bc_pattern?.toString() : null,
+            bc_pattern2   : params.umi ? params.umitools_bc_pattern2?.toString() : null,
+            dedup_method  : params.umi ? params.umi_dedup_method?.toString() : null,
+            dedup_applied : params.umi && params.aligner in ['star', 'hisat2'],
+            remove_rrna   : params.remove_rrna as boolean,
+            rrna_reference: params.remove_rrna ? params.rrna_fasta?.toString() : null,
+        ]
+    }
+
     return [
         // 2 adds the `attribution` block. Additive, so a reader written against
         // 1 still works.
@@ -730,6 +765,7 @@ def buildRunManifest(design, notices) {
             aligner       : from_counts ? null : params.aligner,
             quantification: quantification,
             strandedness  : from_counts ? null : params.strandedness,
+            read_processing: read_processing,
             design        : design,
             // The denominator of every contrast, so it decides which way every
             // fold change and PSI difference points -- worth recording in the
@@ -865,18 +901,73 @@ workflow RNASEQ {
     else if (params.stop_at == 'DE')     run_level = 3
     else if (params.stop_at == 'GSEA')   run_level = 4
     
+    // The reads every aligner consumes, declared here and assigned once
+    // trimming has run. Each aligner takes this rather than FASTP.out.reads
+    // directly, so a step inserted between trimming and alignment -- UMI
+    // extraction, rRNA removal, contaminant filtering -- is one reassignment
+    // instead of four call-site edits that all have to agree. Three of the
+    // four are easy to update and the fourth is easy to forget, which is the
+    // kind of split that produces a route quietly running on untreated reads.
+    // See working_docs/plan-adopt-from-nf-core-2026-11-01.md, phase 0.1.
+    ch_analysis_reads = channel.empty()
+
+    // QC logs from the two optional read-processing steps. Declared out here
+    // because the blocks that fill them are conditional and MultiQC mixes them
+    // in several hundred lines below.
+    ch_umi_mqc       = channel.empty()
+    ch_sortmerna_mqc = channel.empty()
+    ch_markdup_mqc   = channel.empty()
+    ch_dupradar_mqc  = channel.empty()
+
     //
     // MODULE: FastQC (Raw) (Level >= 1)
     //
     if (run_level >= 1 && !from_counts) {
         FASTQC ( ch_reads )
         ch_versions = ch_versions.mix(FASTQC.out.versions.first())
-        
+
+        //
+        // MODULE: umi_tools extract (optional, --umi)
+        //
+        // Before fastp, because the UMI is the first few bases of the read and
+        // quality trimming would take part of it. FastQC above still sees the
+        // raw read, UMI included, which is what you want when checking whether
+        // the UMI bases look like a UMI.
+        ch_trim_input = ch_reads
+        if (params.umi) {
+            UMITOOLS_EXTRACT ( ch_reads )
+            ch_versions   = ch_versions.mix(UMITOOLS_EXTRACT.out.versions.first())
+            ch_trim_input = UMITOOLS_EXTRACT.out.reads
+            ch_umi_mqc    = ch_umi_mqc.mix(UMITOOLS_EXTRACT.out.log.collect { row -> row[1] })
+        }
+
         //
         // MODULE: fastp (Trimming)
         //
-        FASTP ( ch_reads )
+        FASTP ( ch_trim_input )
         ch_versions = ch_versions.mix(FASTP.out.versions.first())
+
+        ch_analysis_reads = FASTP.out.reads
+
+        //
+        // MODULE: SortMeRNA (optional, --remove_rrna)
+        //
+        // After trimming, so the adapter is gone before the reads are matched
+        // against the rRNA reference, and before the aligner, so everything
+        // downstream is measured on the depleted library.
+        //
+        // fromPath().collect() rather than file(), because --rrna_fasta is
+        // usually a glob over the SortMeRNA default database's several FASTA
+        // files and the module repeats --ref once per file.
+        if (params.remove_rrna) {
+            SORTMERNA (
+                ch_analysis_reads,
+                channel.fromPath(params.rrna_fasta, checkIfExists: true).collect()
+            )
+            ch_versions        = ch_versions.mix(SORTMERNA.out.versions.first())
+            ch_analysis_reads  = SORTMERNA.out.reads
+            ch_sortmerna_mqc   = ch_sortmerna_mqc.mix(SORTMERNA.out.log.collect { row -> row[1] })
+        }
     }
 
     //
@@ -962,6 +1053,26 @@ workflow RNASEQ {
                           "and --stop_at ${params.stop_at} stops before it."
         }
 
+        // --umi is two steps, and only the first of them runs everywhere.
+        // Extraction is a FASTQ operation and always happens; deduplication
+        // needs a coordinate-sorted BAM, which only the genome aligners
+        // produce. Saying nothing here would leave a Salmon run reporting
+        // "UMI handling: on" while every PCR duplicate was still counted.
+        if (params.umi) {
+            if (params.aligner == 'salmon' || params.aligner == 'kallisto') {
+                unrunnable << "--umi with --aligner ${params.aligner}: the UMI is extracted into the " +
+                              "read name, but it cannot be used. umi_tools dedup needs a " +
+                              "coordinate-sorted BAM and ${params.aligner} produces none, so the " +
+                              "quantification still counts PCR duplicates. Use --aligner star or " +
+                              "hisat2 for a deduplicated UMI library."
+            }
+            else if (run_level < 2) {
+                unrunnable << "--umi with --stop_at ${params.stop_at}: the UMI is extracted into the " +
+                              "read name, but deduplication runs after alignment, which this level " +
+                              "stops before."
+            }
+        }
+
         // Analyses that need the condition column, which only a samplesheet has.
         if (params.input && !params.input.endsWith('.csv')) {
             if (params.dtu) {
@@ -983,7 +1094,7 @@ workflow RNASEQ {
     if (run_level >= 2 && !from_counts) {
         if (params.aligner == 'star') {
             if (!params.star_index) error "STAR index not provided via --star_index"
-            STAR_ALIGN( FASTP.out.reads, file(params.star_index), file(params.gtf) ) 
+            STAR_ALIGN( ch_analysis_reads, file(params.star_index), file(params.gtf) ) 
             ch_versions = ch_versions.mix(STAR_ALIGN.out.versions.first())
             ch_align_results = ch_align_results.mix(STAR_ALIGN.out.log_final.collect { row -> row[1] })
             ch_bams = STAR_ALIGN.out.bam
@@ -1001,7 +1112,7 @@ workflow RNASEQ {
         }
         else if (params.aligner == 'hisat2') {
             if (!params.hisat2_index) error "HISAT2 index not provided via --hisat2_index"
-            HISAT2_ALIGN( FASTP.out.reads, file(params.hisat2_index) )
+            HISAT2_ALIGN( ch_analysis_reads, file(params.hisat2_index) )
             ch_versions = ch_versions.mix(HISAT2_ALIGN.out.versions.first())
             ch_align_results = ch_align_results.mix(HISAT2_ALIGN.out.summary.collect { row -> row[1] })
             ch_bams = HISAT2_ALIGN.out.bam
@@ -1022,7 +1133,7 @@ workflow RNASEQ {
                 log.warn msg
                 notices.add(msg)
             }
-            SALMON_QUANT( FASTP.out.reads, file(params.salmon_index) )
+            SALMON_QUANT( ch_analysis_reads, file(params.salmon_index) )
             ch_versions = ch_versions.mix(SALMON_QUANT.out.versions.first())
             ch_align_results = ch_align_results.mix(SALMON_QUANT.out.results.collect { row -> row[1] })
             // Sorted, because collect() emits in task-completion order and that
@@ -1067,7 +1178,7 @@ workflow RNASEQ {
                 log.warn msg
                 notices.add(msg)
             }
-            KALLISTO_QUANT( FASTP.out.reads, file(params.kallisto_index) )
+            KALLISTO_QUANT( ch_analysis_reads, file(params.kallisto_index) )
             ch_versions = ch_versions.mix(KALLISTO_QUANT.out.versions.first())
             ch_align_results = ch_align_results.mix(KALLISTO_QUANT.out.results.collect { row -> row[1] })
             // Sorted for a stable task hash; see the Salmon branch above.
@@ -1084,23 +1195,96 @@ workflow RNASEQ {
              SAMTOOLS_INDEX ( ch_bams )
              ch_versions = ch_versions.mix(SAMTOOLS_INDEX.out.versions.first())
              ch_bam_bai = SAMTOOLS_INDEX.out.bam_bai
-             
+
+             //
+             // MODULE: umi_tools dedup (optional, --umi)
+             //
+             // Here, immediately after the index and before any post-alignment
+             // step, so that RSeQC, the bigWigs, rMATS and featureCounts all
+             // read the deduplicated BAM. ch_bams is reassigned as well as
+             // ch_bam_bai because featureCounts takes the plain BAM channel.
+             //
+             // Reindexed afterwards: dedup writes a new BAM, so the .bai from
+             // SAMTOOLS_INDEX above describes a file that no longer exists.
+             if (params.umi) {
+                 UMITOOLS_DEDUP ( ch_bam_bai )
+                 ch_versions = ch_versions.mix(UMITOOLS_DEDUP.out.versions.first())
+                 ch_bams     = UMITOOLS_DEDUP.out.bam
+                 ch_umi_mqc  = ch_umi_mqc.mix(UMITOOLS_DEDUP.out.log.collect { row -> row[1] })
+
+                 SAMTOOLS_INDEX_DEDUP ( ch_bams )
+                 ch_versions = ch_versions.mix(SAMTOOLS_INDEX_DEDUP.out.versions.first())
+                 ch_bam_bai  = SAMTOOLS_INDEX_DEDUP.out.bam_bai
+             }
+
              // RSeQC (PostQC)
              if (params.gtf) {
                  GTF2BED ( file(params.gtf), file("${projectDir}/assets/gtf2bed12.py") )
                  ch_versions = ch_versions.mix(GTF2BED.out.versions)
                  
-                 RSEQC ( ch_bam_bai, GTF2BED.out.bed, file("${projectDir}/assets/parse_strandedness.py") )
+                 RSEQC ( ch_bam_bai, GTF2BED.out.bed, GTF2BED.out.genebody_bed, file("${projectDir}/assets/parse_strandedness.py") )
                  ch_versions = ch_versions.mix(RSEQC.out.versions.first())
                  ch_rseqc_results = ch_rseqc_results.mix(RSEQC.out.infer_experiment.collect { row -> row[1] })
                  ch_rseqc_results = ch_rseqc_results.mix(RSEQC.out.read_distribution.collect { row -> row[1] })
                  ch_rseqc_results = ch_rseqc_results.mix(RSEQC.out.genebody_coverage.collect { row -> row[1] })
+
+                 // Per-sample strandedness, resolved once for every consumer:
+                 // the RSeQC inference when --strandedness is 'auto', otherwise
+                 // the user-supplied value applied to every sample.
+                 //
+                 // Defined here rather than beside featureCounts, which was its
+                 // only consumer until DUPRADAR joined it. Both call
+                 // featureCounts (dupRadar through Rsubread) and so both need
+                 // the same 0/1/2 flag, and two copies of this expression would
+                 // be two places for the 'auto' branch to drift. It has to stay
+                 // inside this params.gtf block because RSEQC.out does not exist
+                 // when RSeQC did not run, and every consumer is itself gated on
+                 // params.gtf.
+                 ch_strand = (params.strandedness == 'auto')
+                     ? RSEQC.out.strandedness.map { meta, txt -> [ meta, txt.text.trim() ] }
+                     : ch_bams.map { meta, _bam -> [ meta, params.strandedness ] }
              }
-             
+
              // BigWig
              BAM_TO_BIGWIG( ch_bam_bai )
              ch_versions = ch_versions.mix(BAM_TO_BIGWIG.out.versions.first())
-             
+
+             //
+             // MODULE: Picard MarkDuplicates + dupRadar (unless --skip_dupradar)
+             //
+             // Reads SAMTOOLS_INDEX.out.bam_bai, which is the aligner's own BAM,
+             // rather than ch_bams, which is the deduplicated one after a --umi
+             // run. Measuring duplication on a BAM umi_tools has already
+             // deduplicated returns near zero by construction, and the plot then
+             // says a library was clean when nothing checked. The pre-dedup
+             // measurement is also what says whether the UMIs were worth the
+             // prep, read against umitools/<sample>.dedup.log.
+             //
+             // Both are leaves. The marked BAM goes to DUPRADAR and nowhere
+             // else: featureCounts, rMATS, RSeQC and the coverage tracks all
+             // keep reading the channels above, so no read is dropped from any
+             // count because this ran. See
+             // working_docs/dupradar-placement-2026-12-18.md.
+             //
+             // No pre-flight notice for the pseudo-aligner routes, unlike --umi.
+             // A notice answers a request that cannot be met, and this step is
+             // on by default, so there is no request to answer.
+             if (params.gtf && !params.skip_dupradar) {
+                 PICARD_MARKDUPLICATES ( SAMTOOLS_INDEX.out.bam_bai.map { meta, bam, _bai -> [ meta, bam ] } )
+                 ch_versions = ch_versions.mix(PICARD_MARKDUPLICATES.out.versions.first())
+                 ch_markdup_mqc = PICARD_MARKDUPLICATES.out.metrics.collect { row -> row[1] }
+
+                 DUPRADAR (
+                     PICARD_MARKDUPLICATES.out.bam
+                         .join(ch_strand)
+                         .map { meta, bam, strand -> [ meta, bam, file(params.gtf), strand ] },
+                     file("${projectDir}/assets/dupradar.R")
+                 )
+                 ch_versions = ch_versions.mix(DUPRADAR.out.versions.first())
+                 ch_dupradar_mqc = DUPRADAR.out.multiqc.collect { row -> row[1] }
+             }
+
+
              // rMATS (Level 4+) - collapse all per-sample BAMs into one task.
              //
              // Guarded on params.gtf, which is optional on this route: rMATS
@@ -1176,13 +1360,8 @@ workflow RNASEQ {
              if (params.gtf) {
                  def gtf_file = file(params.gtf)
 
-                 // Per-sample strandedness for featureCounts: the RSeQC
-                 // inference when --strandedness is 'auto', otherwise the
-                 // user-supplied --strandedness value applied to every sample.
-                 ch_strand = (params.strandedness == 'auto')
-                     ? RSEQC.out.strandedness.map { meta, txt -> [ meta, txt.text.trim() ] }
-                     : ch_bams.map { meta, _bam -> [ meta, params.strandedness ] }
-
+                 // ch_strand is resolved once, up beside RSeQC, because DUPRADAR
+                 // needs the same per-sample value.
                  ch_fc_input = ch_bams.join(ch_strand)
                      .map { meta, bam, strand -> [ meta, bam, gtf_file, strand ] }
 
@@ -1384,6 +1563,16 @@ workflow RNASEQ {
         ch_multiqc_files = ch_multiqc_files.mix(ch_featurecounts_mqc)
         ch_multiqc_files = ch_multiqc_files.mix(ch_rseqc_results)
         ch_multiqc_files = ch_multiqc_files.mix(ch_starfusion_results)
+        // Empty unless --umi / --remove_rrna were set. MultiQC's umitools
+        // parser reads the dedup log (the "deduplicated" count against the
+        // input count); its sortmerna parser reads the rRNA hit percentage.
+        ch_multiqc_files = ch_multiqc_files.mix(ch_umi_mqc)
+        ch_multiqc_files = ch_multiqc_files.mix(ch_sortmerna_mqc)
+        // Picard's metrics go to MultiQC's own Picard module; dupRadar has no
+        // native module, so its *_mqc.txt carries its own MultiQC header and
+        // arrives as custom content in the general statistics table.
+        ch_multiqc_files = ch_multiqc_files.mix(ch_markdup_mqc)
+        ch_multiqc_files = ch_multiqc_files.mix(ch_dupradar_mqc)
 
         // .collect() so MultiQC runs ONCE over all staged files, not once per file.
         // The custom config (auto-detected by `multiqc .`) styles the report; the

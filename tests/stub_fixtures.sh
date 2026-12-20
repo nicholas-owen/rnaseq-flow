@@ -10,8 +10,8 @@
 # Usage: bash tests/stub_fixtures.sh <dir>
 #
 # Writes <dir>/samplesheet.csv, <dir>/genome.gtf.gz, <dir>/transcripts.fa.gz,
-# <dir>/star_index/, <dir>/hisat2_index/, <dir>/salmon_index/ and eight empty
-# FASTQ files under <dir>/reads/.
+# <dir>/rrna.fasta, <dir>/star_index/, <dir>/hisat2_index/, <dir>/salmon_index/
+# and eight empty FASTQ files under <dir>/reads/.
 #
 # Conditions are REF and TREAT. Both are valid R names, which the samplesheet
 # validator now requires: DESeq2 builds its coefficient names from
@@ -41,6 +41,10 @@ mkdir -p "$DEST/reads" "$DEST/star_index" "$DEST/salmon_index" "$DEST/hisat2_ind
 # can reach the analysis-level gate rather than stopping at the missing-file
 # notice before it.
 : > "$DEST/transcripts.fa.gz"
+# For --remove_rrna. checkParameters() refuses --remove_rrna without
+# --rrna_fasta and the path check refuses one that does not exist, so a stub
+# test of the SortMeRNA step needs a file here even though nothing reads it.
+: > "$DEST/rrna.fasta"
 
 printf 'sample,R1,R2,condition\n' > "$DEST/samplesheet.csv"
 for sample in ctrl_rep1 ctrl_rep2 treat_rep1 treat_rep2; do

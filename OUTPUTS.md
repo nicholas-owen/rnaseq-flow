@@ -23,8 +23,12 @@ methods paragraph to adapt; the exact versions your run used are in
 results/
 ├── fastqc/             Raw-read QC (FastQC)
 ├── fastp/              Trimmed reads + trimming reports
+├── umitools/           UMI extraction and deduplication logs, deduplicated BAM (--umi)
+├── sortmerna/          How much of each library was rRNA (--remove_rrna)
 ├── star/   | hisat2/   Aligned BAMs, indices, alignment logs
 ├── salmon/ | kallisto/ Transcript-level quantification
+├── dupradar/           Is the duplication PCR or high expression? (genome aligners)
+│   └── reproduce/      Scripts and the per-gene matrix that redraw the figures (§18)
 ├── rseqc/              Strandedness, read distribution, gene-body coverage
 ├── bam_to_bigwig/      CPM-normalised coverage tracks (.bw)
 ├── featurecounts/      Per-sample gene count tables (STAR/HISAT2)
@@ -89,7 +93,8 @@ was reclaimed.
 
 > **Count-matrix runs (`--counts`).** Starting from a pre-computed count matrix
 > skips read QC, alignment and quantification, so those directories
-> (`fastqc/`, `fastp/`, `star/`|`hisat2/`|`salmon/`|`kallisto/`, `rseqc/`,
+> (`fastqc/`, `fastp/`, `umitools/`, `sortmerna/`, `dupradar/`,
+> `star/`|`hisat2/`|`salmon/`|`kallisto/`, `rseqc/`,
 > `bam_to_bigwig/`, `featurecounts/`, `tximport/`) and the MultiQC report are
 > **not** produced. You get the differential-expression outputs onward
 > (`deseq2_output/`, `edger_output/`, and any enrichment), plus a Quarto report
@@ -111,7 +116,7 @@ was reclaimed.
 
 ---
 
-## 1. Read QC: `fastqc/`, `fastp/`
+## 1. Read QC: `fastqc/`, `fastp/`, and with `--umi` / `--remove_rrna`, `umitools/` and `sortmerna/`
 
 **`fastqc/`**: `*_fastqc.html` per sample. Check per-base quality (should stay
 in the green), adapter content, and duplication. Raw RNA-seq normally shows
@@ -120,6 +125,34 @@ some duplication and a biased first ~12 bp. That is expected.
 **`fastp/`**: trimmed FASTQ files plus `*.fastp.html` / `*.fastp.json`. The
 report shows reads before/after filtering and adapter removal. A large drop in
 read count means aggressive filtering: inspect the input quality.
+
+**`umitools/`**, only with `--umi`:
+
+| File | Description |
+|---|---|
+| `*.umi_extract.log` | `umi_tools extract`: reads in, reads output, and reads dropped for a UMI that failed the pattern |
+| `*.dedup.log` | `umi_tools dedup`: input reads, output reads, and the duplicate rate per position. Genome aligners only |
+| `*.dedup.bam`, `*.dedup.bam.bai` | The deduplicated alignments. This is the BAM every later step reads: RSeQC, the coverage tracks, rMATS and featureCounts all take it rather than the aligner's own BAM |
+
+The extracted and deduplicated FASTQ files are not published. `fastp/` already
+holds a full set of trimmed reads, and a second copy of every read file would
+roughly double a run's FASTQ storage for an intermediate that is reproducible
+from the fastp output and the pattern, which `pipeline_info/run_manifest.json`
+records under `analysis.read_processing`.
+
+On `--aligner salmon` or `kallisto` you get `*.umi_extract.log` and nothing
+else: deduplication needs a coordinate-sorted BAM and neither produces one, so
+the UMI reaches the read name and is then unused. The run says so on the
+console, in the Quarto report's run overview, and in the manifest as
+`dedup_applied: false`.
+
+**`sortmerna/`**, only with `--remove_rrna`: `*.sortmerna.log` per sample, with
+the percentage of reads that matched the rRNA reference. A poly(A) library
+usually comes in under 1%, a successful rRNA-depletion kit at a few percent, and
+a total-RNA library without depletion at anything from 20% upward. Only the
+non-rRNA reads go to the aligner, so this percentage is the share of the library
+that the rest of the results do not see. The filtered FASTQ files are not
+published, for the same reason as above.
 
 > All QC metrics are also aggregated in `multiqc/`, which is usually easier to compare
 > across samples there.
@@ -135,6 +168,57 @@ read count means aggressive filtering: inspect the input quality.
 | `*.Log.final.out` (STAR) | Alignment summary statistics |
 | `*.hisat2.summary.log` (HISAT2) | Alignment summary statistics |
 | `*.ReadsPerGene.out.tab` (STAR) | STAR's own gene counts (not used downstream) |
+
+With `--umi` this directory still holds the aligner's own BAM, before
+deduplication. The one everything downstream reads is `umitools/*.dedup.bam`
+(§1).
+
+### Duplication: `dupradar/`
+
+Runs by default on this route when `--gtf` is given, and `--skip_dupradar`
+turns it off. Not produced by Salmon or kallisto, which make no BAM to measure.
+
+| File | Description |
+|---|---|
+| `*_duprate_exp_dens.{png,svg}` | The main plot: every gene's duplication rate against its expression. Read the left-hand side, where expression is low |
+| `*_duprate_exp_boxplot.{png,svg}` | The same data in 20 expression bins of 5% each, which is easier to compare across samples |
+| `*_expression_hist.{png,svg}` | How expression is distributed, so you can see how much of the fit rests on how many genes |
+| `*_dup_intercept.csv` | `sample,intercept,slope`: the two fitted numbers, unrounded. The density plot prints them to two decimals, so a clean library reads `Int: 0` there. `intercept` is the odds of a read being a duplicate at 1 read per kilobase, so a value `x` is a rate of `x / (1 + x)`: 0.05 is about 5%, 1 is one half. `slope` is how many times those odds multiply for each tenfold rise in expression |
+| `*.markdup.metrics.txt` | Picard's global duplication rate per sample, which MultiQC also shows |
+| `reproduce/` | The per-gene matrix and three scripts that redraw any of the figures (§18) |
+
+**What the plot means.** A highly expressed gene produces reads at the same
+coordinates for honest reasons, so a single duplication percentage cannot tell
+a PCR problem from a deep library. dupRadar plots the two against each other:
+duplication rising at the right of the plot, where expression is high, is
+expected. Duplication that is already high at the left, where expression is
+low, is the artefact signature, and that is what the intercept measures.
+
+**Nothing here removes reads.** Picard marks duplicates with the 0x400 flag
+purely so dupRadar can count them, and the marked BAM is used by dupRadar and
+nothing else. featureCounts, rMATS, RSeQC and the coverage tracks all read the
+aligner's own alignments, and there is no option to drop duplicate reads from a
+count. Parekh et al. found that removing them computationally can worsen the
+power and false discovery rate of differential expression, because most
+positional duplicates in RNA-seq are not PCR artefacts
+([10.1038/srep25533](https://doi.org/10.1038/srep25533)).
+
+With `--umi`, this measures the BAM from **before** deduplication. Measuring
+after it would return near zero by construction, since umi_tools has already
+collapsed the duplicates. Reading the intercept here against the UMI-aware
+count in `umitools/<sample>.dedup.log` is what says whether the UMIs earned
+their place in the library prep.
+
+**When to act on it.** dupRadar sets no cutoff. The analysis report compares
+each sample with the two ENCODE libraries that ship with it, a good one at 0.04
+and a failed one at 0.49 (§16). Deep sequencing does not explain a high value.
+It raises the overall duplication rate, but at 1 read per kilobase two reads
+rarely share a position by chance: simulated libraries with no PCR duplicates
+stayed at 0.0004 or below from 1 million to 200 million reads. Depth does change
+how many of a library's PCR duplicates get sequenced, so compare samples of
+similar depth, and treat an outlier as a library to drop, re-prep or re-sequence
+rather than a file to filter. The console summary prints the range and names the
+highest sample at the end of every run.
 
 **Reading the STAR `Log.final.out`**: the key line is *Uniquely mapped reads
 %*:
@@ -180,7 +264,13 @@ tximport step (see §6) and fed straight into DESeq2/edgeR.
 | `*.infer_experiment.txt` | **Library strandedness**, measured empirically |
 | `*.strandedness.txt` | The one-word verdict (`forward`/`reverse`/`unstranded`) derived from the above |
 | `*.read_distribution.txt` | Fraction of reads in CDS / UTR / intron / intergenic |
-| `*.geneBodyCoverage.txt` + `.curves.pdf` | 5'–3' coverage evenness |
+| `*.geneBodyCoverage.txt` + `.curves.pdf` | 5'–3' coverage evenness, from a fixed 5,000 transcripts when the annotation has more than 10,000 |
+
+The curve is the only file here that uses a subset. On human Ensembl 116 the
+script would take 11 hours or more over all 646,577 transcripts for one library
+of 30 million pairs, so the pipeline takes one transcript from each
+protein-coding gene and keeps 5,000 of them. Every sample uses the same 5,000, so curves can be compared with each
+other, but not closely with one drawn from a full annotation.
 
 **`infer_experiment.txt`** reports two fractions. Roughly:
 
@@ -622,12 +712,21 @@ Salmon/Kallisto.
   `pipeline_info/run_manifest.json`), a **Sample design** table, and a
   **Requested but not performed** notice that renders only when an analysis was
   asked for and skipped. Then the results: a MultiQC general-statistics summary,
-  per-contrast significant-gene counts, a shrinkage before/after view,
+  a **Library duplication** section (§2), per-contrast significant-gene counts,
+  a shrinkage before/after view,
   interactive (plotly) volcano and MA plots for DESeq2 and edgeR, PCA, MDS and
   the top-variable-gene heatmap with dendrograms, a DESeq2-vs-edgeR agreement
   table, searchable (DT) result tables, a GSEA dot plot and a gProfiler
   Manhattan plot. It closes with **Files and locations**, an index of where the
   run wrote everything. Sections for stages that did not run are omitted.
+
+  **Library duplication** says in words what the Picard and dupRadar numbers
+  mean for this run. It gives the range across samples, then sorts the samples
+  by intercept against the two ENCODE libraries dupRadar ships as a good and a
+  failed example (0.04 and 0.49), and names any that sit above the good one. Those
+  two values are reference points and not published cutoffs, which the section
+  states. Both numbers come from the MultiQC table, so it is omitted whenever
+  Picard and dupRadar did not run.
 
   Its **Alternative splicing** section reads `rmats_output/` directly and covers
   the ground described in §11: an events-per-type count recomputed from the
@@ -678,10 +777,22 @@ Salmon/Kallisto.
 
 | File | Contents |
 |---|---|
-| `run_manifest.json` | How the run was configured, machine-readable: pipeline version and commit, the command line, the aligner, the baseline (`--reference_level`), the design, the samples per condition, the notices, and the reference set with its release where known. Written before any process runs, so it records what was asked for; the report derives what was produced from the result directories that exist. Also carries the attribution block described below |
+| `run_manifest.json` | How the run was configured, machine-readable: pipeline version and commit, the command line, the aligner, the baseline (`--reference_level`), the design, the samples per condition, the notices, and the reference set with its release where known. Written before any process runs, so it records what was asked for; the report derives what was produced from the result directories that exist. Also carries the attribution block described below, and `analysis.read_processing` when `--umi` or `--remove_rrna` was used |
 | `software_versions_mqc.yml` | Every tool and version collected at run time, the same table MultiQC shows. Use it for methods sections |
-| `run_summary.html` | See below |
+| `run_summary.html` | See below. The console version also prints the dupRadar duplication intercept range and names the highest sample, when dupRadar ran |
 | `execution_report_*.html`, `execution_timeline_*.html`, `execution_trace_*.txt` | Nextflow's own per-run resource report, timeline and trace, timestamped per launch. Use them to see which processes ran, how long they took, peak memory, and if a run failed, exactly which task and why |
+
+- **Read processing** (`analysis.read_processing` in `run_manifest.json`):
+  present only when `--umi` or `--remove_rrna` was used, absent otherwise. It
+  records `bc_pattern` and `bc_pattern2`, `dedup_method`, `rrna_reference`, and
+  `dedup_applied`, which is `false` on a pseudo-aligner route where the UMI was
+  extracted and then could not be used.
+
+  The pattern is here because it is the one setting in this step that can be
+  wrong without anything failing: `umi_tools dedup` collapses reads on whatever
+  bases it was told to take, and no later step can tell a correct pattern from
+  an incorrect one. Checking it against the kit's datasheet is the only check
+  there is, and this is where a reader holding the results can do it.
 
 - **Attribution** (`attribution` in `run_manifest.json`): the licence as an SPDX
   identifier, the Zenodo concept DOI, the pipeline's authors with their ORCIDs,
@@ -774,10 +885,11 @@ the references.
 Every figure the pipeline publishes can be redrawn, and adapted, from the
 results directory alone: no rerunning, no access to the original compute, no
 digging through `work/`. Each of `deseq2_output/`, `edger_output/`,
-`gsea_output/`, `gprofiler_output/`, `isoform_switch_output/`, `dtu_output/`
-and `diffsplice_output/` carries a `reproduce/` subfolder holding a standalone
-R script per figure type, gzipped copies of the tables behind each figure, and
-the R objects a plot genuinely needs, always the smallest that will do.
+`gsea_output/`, `gprofiler_output/`, `isoform_switch_output/`, `dtu_output/`,
+`diffsplice_output/` and `dupradar/` carries a `reproduce/` subfolder holding a
+standalone R script per figure type, gzipped copies of the tables behind each
+figure, and the R objects a plot genuinely needs, always the smallest that will
+do.
 
 The split is that the parent folder is for reading and `reproduce/` is for
 running. Parent CSVs stay uncompressed so they open by double-click; the
@@ -838,12 +950,25 @@ dtu_output/reproduce/
 ├── dtu_plot_genes.csv.gz                   one row per published figure: gene, rank, q-value, file name
 ├── dtu_transcript_results.csv.gz           the two results tables, gzipped
 └── dtu_gene_qvalues.csv.gz
+
+dupradar/reproduce/
+├── duprate_exp_dens.R                      redraws <sample>_duprate_exp_dens from the matrix
+├── duprate_exp_boxplot.R                   redraws <sample>_duprate_exp_boxplot from the same matrix
+├── expression_hist.R                       redraws <sample>_expression_hist from the same matrix
+└── <sample>_dup_matrix.csv.gz              one row per gene: counts with and without duplicates, RPK, RPKM
 ```
 
-`dtu_output/reproduce/` is the only one with no `.rds`. Everything behind a DTU
-figure is a count or a p-value, so the gzipped tables carry all of it: ten genes
-of a few transcripts across a handful of samples is a few hundred rows.
-`dtu_plot.R` attaches no library either, because the figure is base graphics.
+`dtu_output/reproduce/` and `dupradar/reproduce/` are the two with no `.rds`.
+Everything behind a DTU figure is a count or a p-value, so the gzipped tables
+carry all of it: ten genes of a few transcripts across a handful of samples is a
+few hundred rows. `dtu_plot.R` attaches no library either, because the figure is
+base graphics. All three dupRadar figures are drawn from the single data frame
+`analyzeDuprates` returns, so there is no plot object to serialise at all.
+
+dupRadar is also the only one indexed by sample rather than by contrast, because
+it measures one library at a time. Its three scripts take a sample id as their
+first argument and default to one of the matrices in the folder, so
+`Rscript duprate_exp_dens.R treat_rep2` redraws that sample.
 
 One script per figure type, one gzipped CSV per published table, and an
 `.rds` only where a plot cannot be rebuilt from a CSV: the MDS object rather

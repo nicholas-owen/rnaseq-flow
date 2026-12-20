@@ -6,6 +6,7 @@ process RSEQC {
     input:
     tuple val(meta), path(bam), path(bai)
     path bed           // BED12 annotation
+    path genebody_bed  // BED12 for geneBody_coverage.py, at most 10,000 transcripts
     path strand_script // assets/parse_strandedness.py
 
     output:
@@ -26,7 +27,7 @@ process RSEQC {
     read_distribution.py -i ${bam} -r ${bed} > ${prefix}.read_distribution.txt
 
     # 3. Gene body coverage (5'-3' evenness)
-    geneBody_coverage.py -i ${bam} -r ${bed} -o ${prefix}
+    geneBody_coverage.py -i ${bam} -r ${genebody_bed} -o ${prefix}
 
     # 4. Reduce infer_experiment to a single strandedness verdict so downstream
     #    steps (featureCounts) can consume it directly.

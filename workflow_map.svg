@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1276 814" width="1276" height="814" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
+<title>rnaseq-flow workflow map, version 1.10.0</title>
+<rect width="1276" height="814" fill="#ffffff"/>
+<text x="20" y="26" font-size="17" font-weight="700" fill="#1f4e79">rnaseq-flow workflow map</text>
+<text x="1256" y="26" text-anchor="end" font-size="12" font-weight="600" fill="#64748b">v1.10.0</text>
+<text x="20" y="43" font-size="11.5" fill="#64748b">Every station and every route. Which of them run depends on the aligner, the flags and --stop_at: open overview.html to trace one configuration.</text>
+<g transform="translate(0,52)">
+<rect x="14" y="14" width="226" height="660" rx="10" fill="#f8fafc"/>
+<text x="127" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">L1 · preQC</text>
+<rect x="240" y="14" width="401" height="660" rx="10" fill="#f1f5f9"/>
+<text x="440.5" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">L2 · postQC / align</text>
+<rect x="641" y="14" width="285" height="660" rx="10" fill="#f8fafc"/>
+<text x="783.5" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">L3 · DE &amp; usage</text>
+<rect x="926" y="14" width="215" height="660" rx="10" fill="#f1f5f9"/>
+<text x="1033.5" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">L4 · GSEA / structural</text>
+<rect x="1141" y="14" width="121" height="660" rx="10" fill="#f8fafc"/>
+<text x="1201.5" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">Outputs</text>
+<path d="M 26 58 L 1191 58" fill="none" stroke="#0ca678" stroke-width="2.4" stroke-dasharray="7 5" stroke-linecap="round"/>
+<text x="1185" y="50" text-anchor="end" font-size="9.5" font-weight="700" fill="#0ca678">QC LOGS TO MULTIQC</text>
+<path d="M 60 292 L 58 292 Q 48 292 48 282 L 48 68 Q 48 58 58 58" fill="none" stroke="#9c36b5" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 67 392 L 47 392 Q 37 392 37 382 L 37 68 Q 37 58 47 58" fill="none" stroke="#2563eb" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 62 492 L 36 492 Q 26 492 26 482 L 26 68 Q 26 58 36 58" fill="none" stroke="#9c36b5" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 314 188 L 314 58" fill="none" stroke="#c2255c" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 314 255 L 314 58" fill="none" stroke="#1c7ed6" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 400 458 L 400 58" fill="none" stroke="#7048e8" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 400 538 L 400 58" fill="none" stroke="#f08c00" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 432 81 L 432 58" fill="none" stroke="#0ca678" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 568 81 L 568 58" fill="none" stroke="#0ca678" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 617 174 L 618.65 174 Q 628 174 628 164.65 L 628 67.35 Q 628 58 637.35 58" fill="none" stroke="#0ca678" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 624 232 L 626 232 Q 636 232 636 222 L 636 68 Q 636 58 646 58" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 1018 117 L 1018 58" fill="none" stroke="#c2255c" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.75"/>
+<path d="M 122 198 L 122 112" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 122 198 L 122 292" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 122 198 L 122 392" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 122 292 L 122 392" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 122 392 L 122 492" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 177 392 L 208.5 392 Q 222.5 392 222.5 378 L 222.5 219 Q 222.5 205 236.5 205 L 268 205" fill="none" stroke="#c2255c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 182 492 L 211 492 Q 225 492 225 478 L 225 219 Q 225 205 239 205 L 268 205" fill="none" stroke="#c2255c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 177 392 L 208.5 392 Q 222.5 392 222.5 378 L 222.5 286 Q 222.5 272 236.5 272 L 268 272" fill="none" stroke="#1c7ed6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 182 492 L 211 492 Q 225 492 225 478 L 225 286 Q 225 272 239 272 L 268 272" fill="none" stroke="#1c7ed6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 177 392 L 247 392 Q 261 392 261 406 L 261 461 Q 261 475 275 475 L 345 475" fill="none" stroke="#7048e8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 182 492 L 255 492 Q 263.5 492 263.5 483.5 L 263.5 483.5 Q 263.5 475 272 475 L 345 475" fill="none" stroke="#7048e8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 177 392 L 247 392 Q 261 392 261 406 L 261 541 Q 261 555 275 555 L 345 555" fill="none" stroke="#f08c00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 182 492 L 249.5 492 Q 263.5 492 263.5 506 L 263.5 541 Q 263.5 555 277.5 555 L 345 555" fill="none" stroke="#f08c00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 360 205 L 366 205 Q 372 205 372 211 L 372 232 Q 372 238 378 238 L 384 238" fill="none" stroke="#c2255c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 360 272 L 366 272 Q 372 272 372 266 L 372 244 Q 372 238 378 238 L 384 238" fill="none" stroke="#1c7ed6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 432 238 L 432 310" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 432 238 L 432 98" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 475 98 L 519 98" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 480 238 L 489.75 238 Q 499.5 238 499.5 228.25 L 499.5 183.75 Q 499.5 174 509.25 174 L 519 174" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 568 174 L 568 98" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 480 238 L 489 238 Q 498 238 498 247 L 498 301 Q 498 310 507 310 L 516 310" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 480 238 L 512 238" fill="none" stroke="#64748b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 480 310 L 488 310 Q 496 310 496 302 L 496 246 Q 496 238 504 238 L 512 238" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 568 174 L 568 238" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 624 238 L 695 238 Q 709 238 709 252 L 709 296 Q 709 310 723 310 L 794 310" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 624 238 L 695 238 Q 709 238 709 252 L 709 378 Q 709 392 723 392 L 794 392" fill="none" stroke="#64748b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 432 255 L 432 264.5 Q 432 274 441.5 274 L 631 274 Q 645 274 645 260 L 645 190 Q 645 182 653 182 L 661 182" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 432 327 L 432 336 Q 432 345 441 345 L 638 345 Q 652 345 652 331 L 652 186.5 Q 652 182 656.5 182 L 661 182" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 767 182 L 790 182" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 475 L 544 475 Q 558 475 558 489 L 558 494 Q 558 508 572 508 L 661 508" fill="none" stroke="#7048e8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 555 L 544 555 Q 558 555 558 541 L 558 522 Q 558 508 572 508 L 661 508" fill="none" stroke="#f08c00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 767 508 L 773.75 508 Q 780.5 508 780.5 501.25 L 780.5 316.75 Q 780.5 310 787.25 310 L 794 310" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 767 508 L 773.75 508 Q 780.5 508 780.5 501.25 L 780.5 398.75 Q 780.5 392 787.25 392 L 794 392" fill="none" stroke="#64748b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 475 L 618.5 475 Q 623.5 475 623.5 480 L 623.5 480 Q 623.5 485 628.5 485 L 792 485" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 555 L 609.5 555 Q 623.5 555 623.5 541 L 623.5 499 Q 623.5 485 637.5 485 L 792 485" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 475 L 608.5 475 Q 622.5 475 622.5 489 L 622.5 534 Q 622.5 548 636.5 548 L 790 548" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 555 L 619 555 Q 622.5 555 622.5 551.5 L 622.5 551.5 Q 622.5 548 626 548 L 790 548" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 455 555 L 545.5 555 Q 559.5 555 559.5 569 L 559.5 588 Q 559.5 602 573.5 602 L 664 602" fill="none" stroke="#f08c00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 764 335 L 771.5 335 Q 779 335 779 327.5 L 779 317.5 Q 779 310 786.5 310 L 794 310" fill="none" stroke="#0b7285" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 764 335 L 771.5 335 Q 779 335 779 342.5 L 779 384.5 Q 779 392 786.5 392 L 794 392" fill="none" stroke="#0b7285" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 902 310 L 917.5 310 Q 931.5 310 931.5 324 L 931.5 336 Q 931.5 350 945.5 350 L 961 350" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 902 310 L 917.5 310 Q 931.5 310 931.5 324 L 931.5 426 Q 931.5 440 945.5 440 L 961 440" fill="none" stroke="#f59e0b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 360 199 L 366 199 Q 372 199 372 193 L 372 140 Q 372 134 378 134 L 958 134" fill="none" stroke="#c2255c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 480 238 L 961 238" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 568 191 L 568 200.5 Q 568 210 577.5 210 L 926 210 Q 940 210 940 224 L 940 227.5 Q 940 238 950.5 238 L 961 238" fill="none" stroke="#0ca678" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1075 238 L 1088.5 238 Q 1102 238 1102 251.5 L 1102 330.5 Q 1102 344 1115.5 344 L 1132 344" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1075 350 L 1132 350" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1075 440 L 1088.5 440 Q 1102 440 1102 426.5 L 1102 369.5 Q 1102 356 1115.5 356 L 1132 356" fill="none" stroke="#f59e0b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 902 392 L 1076 392 Q 1090 392 1090 378 L 1090 376 Q 1090 362 1104 362 L 1132 362" fill="none" stroke="#64748b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 906 182 L 1076 182 Q 1090 182 1090 196 L 1090 324 Q 1090 338 1104 338 L 1132 338" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 904 485 L 1066 485 Q 1080 485 1080 471 L 1080 376 Q 1080 362 1094 362 L 1132 362" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 906 548 L 1066 548 Q 1080 548 1080 534 L 1080 376 Q 1080 362 1094 362 L 1132 362" fill="none" stroke="#9c36b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 788 602 L 1066 602 Q 1080 602 1080 588 L 1080 376 Q 1080 362 1094 362 L 1132 362" fill="none" stroke="#f08c00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1191 200 L 1191 350" fill="none" stroke="#64748b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1191 350 L 1191 505" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="67" y="95" width="110" height="34" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<text x="122" y="116" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">FastQC</text>
+<rect x="56" y="175" width="132" height="46" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="122" y="202" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">FASTQ</text>
+<rect x="60" y="275" width="124" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="122" y="296" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">umi_tools ext</text>
+<rect x="67" y="375" width="110" height="34" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="122" y="396" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">fastp</text>
+<rect x="62" y="475" width="120" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="122" y="496" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">SortMeRNA</text>
+<rect x="268" y="188" width="92" height="34" rx="8" fill="#ffffff" stroke="#c2255c" stroke-width="2"/>
+<text x="314" y="209" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">STAR</text>
+<rect x="268" y="255" width="92" height="34" rx="8" fill="#ffffff" stroke="#1c7ed6" stroke-width="2"/>
+<text x="314" y="276" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">HISAT2</text>
+<rect x="384" y="221" width="96" height="34" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="432" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">SAMtools</text>
+<rect x="384" y="293" width="96" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="432" y="314" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">umi dedup</text>
+<rect x="389" y="81" width="86" height="34" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<text x="432" y="102" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">Picard</text>
+<rect x="519" y="81" width="98" height="34" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<text x="568" y="102" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">dupRadar</text>
+<rect x="519" y="157" width="98" height="34" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<text x="568" y="178" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">RSeQC</text>
+<rect x="512" y="221" width="112" height="34" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="568" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">featureCounts</text>
+<rect x="516" y="293" width="104" height="34" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<text x="568" y="314" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">BigWig (IGV)</text>
+<rect x="345" y="458" width="110" height="34" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+<text x="400" y="479" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">Kallisto</text>
+<rect x="345" y="538" width="110" height="34" rx="8" fill="#ffffff" stroke="#f08c00" stroke-width="2"/>
+<text x="400" y="559" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">Salmon</text>
+<rect x="661" y="165" width="106" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="714" y="186" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">fc -f (exon)</text>
+<rect x="790" y="165" width="116" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="848" y="186" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">diffSplice (ex)</text>
+<rect x="664" y="318" width="100" height="34" rx="8" fill="#ffffff" stroke="#0b7285" stroke-width="2"/>
+<text x="714" y="339" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">--counts</text>
+<rect x="794" y="293" width="108" height="34" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="848" y="314" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">DESeq2</text>
+<rect x="794" y="375" width="108" height="34" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="848" y="396" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">edgeR</text>
+<rect x="661" y="491" width="106" height="34" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="714" y="512" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">tximport</text>
+<rect x="792" y="468" width="112" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="848" y="489" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">DEXSeq DTU</text>
+<rect x="790" y="531" width="116" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="848" y="552" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">diffSplice (tx)</text>
+<rect x="664" y="585" width="124" height="34" rx="8" fill="#ffffff" stroke="#f08c00" stroke-width="2"/>
+<text x="726" y="606" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">IsoformSwitch</text>
+<rect x="958" y="117" width="120" height="34" rx="8" fill="#ffffff" stroke="#c2255c" stroke-width="2"/>
+<text x="1018" y="138" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">STAR-Fusion</text>
+<rect x="961" y="221" width="114" height="34" rx="8" fill="#ffffff" stroke="#9c36b5" stroke-width="2"/>
+<text x="1018" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">rMATS</text>
+<rect x="961" y="333" width="114" height="34" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="1018" y="354" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">gProfiler</text>
+<rect x="961" y="423" width="114" height="34" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+<text x="1018" y="444" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">GSEA</text>
+<rect x="1134" y="183" width="114" height="34" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="1191" y="204" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">MultiQC</text>
+<rect x="1132" y="333" width="118" height="34" rx="8" fill="#ffffff" stroke="#1f4e79" stroke-width="2"/>
+<text x="1191" y="354" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">Quarto HTML</text>
+<rect x="1134" y="488" width="114" height="34" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>
+<text x="1191" y="509" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0f172a">RO-Crate</text>
+</g>
+<line x1="20" y1="764" x2="46" y2="764" stroke="#c2255c" stroke-width="3" stroke-linecap="round"/>
+<text x="54" y="768" font-size="11" fill="#334155">STAR route</text>
+<line x1="330" y1="764" x2="356" y2="764" stroke="#1c7ed6" stroke-width="3" stroke-linecap="round"/>
+<text x="364" y="768" font-size="11" fill="#334155">HISAT2 route</text>
+<line x1="640" y1="764" x2="666" y2="764" stroke="#7048e8" stroke-width="3" stroke-linecap="round"/>
+<text x="674" y="768" font-size="11" fill="#334155">kallisto route</text>
+<line x1="950" y1="764" x2="976" y2="764" stroke="#f08c00" stroke-width="3" stroke-linecap="round"/>
+<text x="984" y="768" font-size="11" fill="#334155">Salmon route</text>
+<line x1="20" y1="786" x2="46" y2="786" stroke="#0ca678" stroke-width="3" stroke-linecap="round"/>
+<text x="54" y="790" font-size="11" fill="#334155">QC and duplication</text>
+<line x1="330" y1="786" x2="356" y2="786" stroke="#9c36b5" stroke-width="3" stroke-linecap="round"/>
+<text x="364" y="790" font-size="11" fill="#334155">Splicing and usage</text>
+<line x1="640" y1="786" x2="666" y2="786" stroke="#0b7285" stroke-width="3" stroke-linecap="round"/>
+<text x="674" y="790" font-size="11" fill="#334155">Count-matrix entry</text>
+<line x1="950" y1="786" x2="976" y2="786" stroke="#0ca678" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 3"/>
+<text x="984" y="790" font-size="11" fill="#334155">QC log to MultiQC</text>
+<text x="20" y="812" font-size="10.5" fill="#94a3b8">Exactly one aligner runs per execution. Generated from overview.html by docs/build_map.js: edit the model there, not this file.</text>
+</svg>

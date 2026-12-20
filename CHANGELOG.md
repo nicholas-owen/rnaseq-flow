@@ -7,7 +7,39 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-20
+
+Adds duplication QC, UMI deduplication and rRNA removal. The alignment, counting
+and statistics steps are unchanged, so counts and test results are those of
+1.9.1.
+
+Two things to know before upgrading:
+
+- **STAR and HISAT2 runs with a `--gtf` now do more work by default.** Picard
+  and dupRadar run on every sample and write `dupradar/`. `--skip_dupradar`
+  restores the 1.9.1 set of steps.
+- **The v1.8.0 offline bundle no longer covers everything.** Four images are
+  new: `bioconductor-dupradar:1.40.0--r45hdfd78af_0`,
+  `picard:3.5.0--hdfd78af_1`, `sortmerna:4.3.7--hdbdd923_1` and
+  `umi_tools:1.1.6--py312h0fa9677_0`. The v1.10.0 bundle holds all 31. With
+  `-profile tre` and the v1.8.0 one, a STAR or HISAT2 run needs
+  `--skip_dupradar`, and `--umi` and `--remove_rrna` cannot run. Salmon and
+  kallisto runs are unaffected.
+
 ### Fixed
+
+- **Two links were missing from every `run_summary.html`.** Each output is
+  listed only if its path exists, and two paths were wrong: the MultiQC report
+  is `multiqc/rnaseq-flow_multiqc_report.html`, not
+  `multiqc/multiqc_report.html`, and isoform switching publishes to
+  `isoform_switch_output/`, not `isoform_switch/`.
+
+- **The Salmon and kallisto rows of the yeast example were out of date.** Their
+  indices predated the move to a transcriptome cut from the GTF. Rebuilt, Salmon
+  tests 5588 genes with 780 significant and kallisto 5663 with 856; 738 genes
+  are called by all four aligners, where the table said 735. The STAR and HISAT2
+  rows reproduce exactly. `examples/yeast/compare_routes.py` now produces the
+  table.
 
 - **`--build_indices` and `--download_refs` now publish a complete RO-Crate.**
   `CrateEnricher.enrich()` returns early when `pipeline_info/run_manifest.json`
@@ -27,7 +59,154 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   An index directory outlives the memory of how it was built, which is the case
   the crate exists for, so this was the wrong place to have a gap.
 
+- **STAR and HISAT2 runs on a human annotation could not get past RSeQC.**
+  `geneBody_coverage.py` was given every transcript and walks them one at a
+  time. Over the 646,577 in human Ensembl 116 that is 11 hours or more per
+  sample, projected from the first 33,700 on a 30 million pair library on a
+  12-core workstation, against an 8 hour limit on the step. It now gets a fixed
+  5,000, one transcript from each of 5,000 protein-coding genes, when the
+  annotation has more than 10,000. The gene body coverage curve changes on those
+  runs and nothing else does: strandedness and read distribution still use every
+  transcript, and yeast, with 7,127, is unchanged.
+
 ### Added
+
+- **`overview.html` is now an interactive workflow map** rather than a static
+  DAG and metro map. Choose an entry point, an aligner, a stop depth and the
+  flags you mean to use, and it lights the steps that will run, dims the rest,
+  writes the matching `nextflow run` command, lists the `results/`
+  subdirectories you will get, and warns about the combinations that quietly do
+  nothing: `--umi` on a pseudo-aligner, `--dtu` on a genome aligner, a file glob
+  at analysis level 3, and the rest of the pre-flight notices.
+
+  The four `--stop_at` levels are background columns, so the depth you picked is
+  a vertical cut across the diagram. Clicking a station explains what it does
+  and where its output goes.
+
+  Three lineages were corrected against `workflows/rnaseq.nf` before it shipped.
+  `FEATURECOUNTS_EXON` reads `ch_fc_input`, the same BAM and strand verdict
+  featureCounts gets, so it is drawn as a sibling rather than downstream of it.
+  RSeQC's strandedness verdict is drawn feeding featureCounts and rMATS, which
+  it does through `rmatsLibType()`.
+
+  Below the map, the two helper workflows and a table of what every gate does.
+  The reference-download and index-building diagrams came back as tables: they
+  state which inputs produce which output, which a table says completely and
+  cannot misdraw, and it removed the last CDN request from the page. The
+  index-building one was also wrong, missing `GFFREAD`, which has derived the
+  transcript FASTA from the genome and the GTF since v1.8.0.
+
+- **A generated workflow map**, `workflow_map.svg` and `workflow_map.png`,
+  embedded in the README and in the Word guide. `docs/build_map.js` lifts the
+  model out of `overview.html` and renders every station and every route, so
+  the static image and the interactive page cannot disagree about what the
+  pipeline does or where a line runs. `node docs/build_map.js` regenerates the
+  SVG and needs nothing installed.
+
+  The hand-drawn `metro_map.svg` and `metro_map_3d.png` are removed. Nothing
+  referenced either of them: the metro map was only ever visible because it was
+  embedded in `overview.html`.
+
+  Two CI steps keep it honest. `tests/check_overview.py` fails if the model
+  drifts from `modules/local/`, which is how the old map came to be missing
+  Picard without anyone noticing. A second step regenerates the SVG and fails
+  if the committed one differs. The PNG is excluded from that diff because
+  rasterisers pick different fonts on a runner than on a workstation, so its
+  bytes vary legitimately.
+
+- **Duplication QC, on by default on the genome routes.** Picard
+  MarkDuplicates 3.5.0 flags duplicates and dupRadar 1.40.0 plots each gene's
+  duplication rate against its expression, so a library at 60% duplication can
+  be told apart from a failed prep: duplication at high expression is
+  over-sequencing, duplication at low expression is PCR artefact. The fitted
+  intercept is that low-expression value, as the odds of a read being a
+  duplicate at 1 read per kilobase, and lands in the MultiQC general statistics
+  table as `dupInt`. Runs on `--aligner star` and `hisat2` with a `--gtf`;
+  `--skip_dupradar` turns both steps off.
+
+  Picard reads a temporary copy of each BAM with a read group added. Neither
+  aligner writes one, and MarkDuplicates 3.5.0 stops with a
+  `NullPointerException` on paired-end reads without it. The published BAMs are
+  unchanged.
+
+  **No read is removed, and there is no option to remove one.** Picard sets the
+  0x400 flag purely so dupRadar can count it, the marked BAM goes nowhere else,
+  and featureCounts, rMATS, RSeQC and the coverage tracks all keep reading the
+  aligner's own alignments. Parekh et al. found that computational removal of
+  duplicates can worsen the power and false discovery rate of differential
+  expression, because most positional duplicates in RNA-seq are not PCR
+  artefacts ([10.1038/srep25533](https://doi.org/10.1038/srep25533)).
+
+  It measures the BAM from before UMI deduplication. Measuring after would
+  return near zero by construction, and reading it against the UMI-aware count
+  in `umitools/<sample>.dedup.log` is what says whether the UMIs earned their
+  place in the prep.
+
+  `dupradar/` carries a `reproduce/` folder like every other figure directory,
+  and is the second after `dtu_output/` with no `.rds` in it, since all three
+  figures come from one data frame. The console summary at the end of every run
+  prints the intercept range and names the highest sample, because a figure in
+  a MultiQC section nobody opens is no use on the run that went green.
+
+  The Quarto report has a **Library duplication** section that puts the numbers
+  into words. It sorts the samples by intercept against the good and the failed
+  ENCODE library that ship with dupRadar, at 0.04 and 0.49, and names any sample
+  above the good one. The overall rate cannot do this: it is 65% in the good
+  library and 67% in the failed one.
+
+  `--stop_at postQC` now reaches dupRadar, which makes it the checkpoint worth
+  running first on a new cohort: read the QC, then `-resume` to continue from
+  the cached alignments.
+
+  `--skip_dupradar` is the first `skip_*` parameter here and sets the spelling
+  for later ones. It is a negated flag rather than `--dupradar false` because a
+  bare flag sets a real boolean, where `--x false` arrives as the String
+  "false", which is truthy in Groovy and has to be string-compared at every
+  read site, as `params.ro_crate` already is.
+
+- **UMI deduplication, with `--umi`.** `umi_tools extract` moves the UMI out of
+  the read sequence and into the read name before fastp, so trimming cannot eat
+  it, and `umi_tools dedup` collapses PCR duplicates on the aligned BAM.
+  `--umitools_bc_pattern` is required and describes read 1 (`NNNNNNNN` for an
+  8 bp UMI at the start); `--umitools_bc_pattern2` covers a UMI on read 2, and
+  `--umi_dedup_method` takes any of umi_tools' five methods, default
+  `directional`. UMI-tools 1.1.6.
+
+  Deduplication runs on `--aligner star` and `hisat2` only: `umi_tools dedup`
+  needs a coordinate-sorted BAM and the pseudo-aligners produce none. A `--umi`
+  run on Salmon or kallisto extracts the UMI and then cannot use it, so the
+  quantification still counts PCR duplicates. The run says so on the console, in
+  the report, and in the manifest as `dedup_applied: false`, rather than
+  reporting UMI handling and quietly doing half of it.
+
+  Everything after deduplication reads the deduplicated BAM: RSeQC, the coverage
+  tracks, rMATS and featureCounts all take `umitools/<sample>.dedup.bam`, which
+  is reindexed because dedup writes a new file. The aligner's own BAM stays in
+  `star/` or `hisat2/`.
+
+- **rRNA removal, with `--remove_rrna`.** SortMeRNA 4.3.7 filters rRNA out after
+  trimming and before alignment, against the reference given by `--rrna_fasta`
+  (one FASTA, or a quoted glob over several). Only the non-rRNA reads are
+  aligned, so every count and every TPM downstream is measured on the depleted
+  library. For total-RNA and rRNA-depletion libraries; a poly(A) library is
+  usually under 1% rRNA, where this costs more run time than it returns.
+
+  Both steps publish logs rather than FASTQs. `fastp/` already holds a full set
+  of trimmed reads, and a second and third copy of every read file would roughly
+  triple a run's FASTQ storage. The deduplicated BAM is published, since that is
+  what the results are measured on.
+
+  `pipeline_info/run_manifest.json` gains `analysis.read_processing` when either
+  option was used, carrying the UMI pattern, the deduplication method and
+  whether it was applied, and the rRNA reference. The pattern is recorded
+  because it is the one setting here that can be wrong without anything
+  failing: umi_tools collapses reads on whatever bases it was told to take, and
+  nothing downstream can tell. The Quarto report shows the same in its run
+  overview.
+
+  Both steps hand their reads over through the single `ch_analysis_reads`
+  channel the four aligners now take, rather than through four call sites that
+  all have to agree.
 
 - **`-profile slurm`**, for Slurm clusters. `conf/slurm.config` is written for
   any Slurm site rather than one named cluster: `--slurm_partition`,
@@ -47,6 +226,18 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   purpose so a first run submits somewhere. `--max_time` has to be set at all
   because the pipeline's own 240 h default is above almost every partition's
   limit and would have every job rejected at submission.
+
+  The profile has not been run against a live scheduler.
+  [USAGE.md](USAGE.md#5-profiles--execution) has a stub submission to try
+  first.
+
+### Changed
+
+- **The introductory talk is built from `scripts/slides/deck/`.**
+  `scripts/slides/build_deck.js` writes `rnaseq-flow_slide_deck.html` and two
+  PowerPoint copies. `rnaseq-flow.html` and `scripts/slides/build_slides.js` are
+  removed, so a link to either is now dead. The deck is a dated talk and still
+  describes 1.9.1.
 
 ## [1.9.1] - 2026-11-05
 

@@ -195,7 +195,41 @@ def checkParameters() {
             log.warn "--counts: splicing / DTU / isoform-switch / fusion analyses need reads or " +
                      "BAMs and cannot run from a count matrix; those options are ignored."
         }
+        if (params.umi || params.remove_rrna) {
+            log.warn "--counts: UMI handling and rRNA removal act on FASTQs, which a count matrix " +
+                     "has already been through; those options are ignored."
+        }
         log.info "Count-matrix input: skipping QC and alignment, entering at differential expression."
+    }
+
+    // UMI handling and rRNA removal each need a second parameter to do anything.
+    //
+    // Hard errors rather than warnings: a --umi run with no pattern aborts in
+    // umi_tools extract with its own usage message, and a --remove_rrna run
+    // with no reference reaches file(null). Both are better caught by name
+    // here, before anything is scheduled.
+    if (params.umi && !params.umitools_bc_pattern) {
+        error "--umi requires --umitools_bc_pattern: umi_tools extract has no way to find the " +
+              "UMI without it. An 8 bp UMI at the start of read 1 is --umitools_bc_pattern " +
+              "'NNNNNNNN'. N marks a UMI base, X a base to keep, C a cell barcode."
+    }
+    if (params.umitools_bc_pattern && !params.umi) {
+        log.warn "--umitools_bc_pattern is set but --umi is not, so no UMI is extracted and the " +
+                 "pattern reaches nothing. Add --umi to use it."
+    }
+    def dedup_methods = ['unique', 'percentile', 'cluster', 'adjacency', 'directional']
+    if (!(params.umi_dedup_method in dedup_methods)) {
+        error "--umi_dedup_method must be one of ${dedup_methods.join(', ')}; " +
+              "got '${params.umi_dedup_method}'."
+    }
+    if (params.remove_rrna && !params.rrna_fasta) {
+        error "--remove_rrna requires --rrna_fasta: SortMeRNA matches reads against rRNA " +
+              "sequences you supply. The default database that ships with SortMeRNA is " +
+              "data/rRNA_databases/smr_v4.3_default_db.fasta in its release tarball."
+    }
+    if (params.rrna_fasta && !params.remove_rrna) {
+        log.warn "--rrna_fasta is set but --remove_rrna is not, so SortMeRNA does not run and no " +
+                 "rRNA is filtered. Add --remove_rrna to use it."
     }
 
     // Fail-fast on file/directory parameters that do not exist. Nextflow stages
@@ -210,7 +244,8 @@ def checkParameters() {
     // checked cheaply or offline.
     def path_params = ['gmt', 'gtf', 'transcript_fasta', 'counts',
                        'genome_fasta', 'star_index', 'hisat2_index',
-                       'salmon_index', 'kallisto_index', 'ctat_lib']
+                       'salmon_index', 'kallisto_index', 'ctat_lib',
+                       'rrna_fasta']
     def bad_paths = path_params.findAll { p ->
         def v = params[p]
         if (!v) return false
@@ -726,8 +761,16 @@ workflow {
         }
 
         // --- key outputs ------------------------------------------------------
+        // Each is listed only if it exists, so an entry whose path is wrong is
+        // not an error, it is a link that never appears. Two were wrong until
+        // 2026-11-17: MultiQC's report carries the config `title` as a prefix,
+        // so it is rnaseq-flow_multiqc_report.html and never
+        // multiqc_report.html, and ISOFORM_SWITCH publishes
+        // isoform_switch_output. Both links had been silently absent from every
+        // run summary. Check a new entry against the module's publishDir in
+        // conf/modules.config rather than against the process name.
         def candidates = [
-            ['MultiQC report',                 'multiqc/multiqc_report.html'],
+            ['MultiQC report',                 'multiqc/rnaseq-flow_multiqc_report.html'],
             ['Quarto analysis report',         'quarto_report/analysis_report.html'],
             ['DESeq2 differential expression', 'deseq2_output'],
             ['edgeR differential expression',  'edger_output'],
@@ -737,10 +780,13 @@ workflow {
             ['Differential transcript usage',  'dtu_output'],
             ['Differential splicing',          'diffsplice_output'],
             ['Gene fusions (STAR-Fusion)',     'star_fusion'],
-            ['Isoform switching',              'isoform_switch'],
+            ['Isoform switching',              'isoform_switch_output'],
             ['Gene counts (featureCounts)',    'featurecounts'],
             ['Transcript-to-gene counts',      'tximport'],
             ['Coverage tracks (BigWig)',       'bam_to_bigwig'],
+            ['UMI handling (UMI-tools)',       'umitools'],
+            ['rRNA removal (SortMeRNA)',       'sortmerna'],
+            ['Duplication QC (dupRadar)',      'dupradar'],
             ['STAR index',                     'star_index'],
             ['HISAT2 index',                   'hisat2_index'],
             ['Salmon index',                   'salmon_index'],
@@ -872,6 +918,44 @@ ${procTable}
         summaryFile.parent.mkdirs()
         summaryFile.text = html
 
+        // --- duplication QC, if dupRadar ran ---------------------------------
+        //
+        // The dupRadar figures live in a MultiQC section nobody opens on a run
+        // that went green, which is the run where a bad library costs the most.
+        // One line here puts the number where people already look.
+        //
+        // The range and the worst sample rather than a pass/fail count: dupRadar
+        // sets no cutoff, and the value moves with how many of a library's PCR
+        // duplicates were sequenced. Naming the worst sample is actionable
+        // without the pipeline pretending to judge.
+        //
+        // Each file is the one-row CSV written by assets/dupradar.R:
+        // sample,intercept,slope. The intercept is an odds and a clean library
+        // sits near zero, so one decimal place would print 0.0 for every one.
+        def dupLine = ''
+        try {
+            def dupFiles = file("${params.outdir}/dupradar").exists()
+                ? file("${params.outdir}/dupradar").listFiles()
+                    .findAll { f -> f.name.endsWith('_dup_intercept.csv') }
+                : []
+            def dupRows = dupFiles.collect { f ->
+                def rows = f.text.readLines().drop(1).findAll { l -> l.trim() }
+                rows ? rows[0].split(',', -1) : null
+            }.findAll { r -> r != null && r.size() >= 2 && r[1].trim() && r[1].trim() != 'NA' }
+            if (dupRows) {
+                def vals = dupRows.collect { r -> [ r[0].replaceAll('"', ''), r[1] as Double ] }
+                                  .sort { v -> v[1] }
+                def lo = vals.first()
+                def hi = vals.last()
+                dupLine = " duplication intercept: " +
+                          String.format('%.3f', lo[1]) + " to " + String.format('%.3f', hi[1]) +
+                          " across ${vals.size()} sample(s), highest ${hi[0]}\n"
+            }
+        }
+        catch (Exception e) {
+            log.debug "Could not summarise the dupRadar intercepts: ${e.message}"
+        }
+
         // --- concise console summary -----------------------------------------
         def heaviest = procRows.take(3).collect { r -> "${r.name} (${fmtTime(r.real)})" }
         log.info(
@@ -879,6 +963,7 @@ ${procTable}
             " rnaseq-flow run ${ok ? 'COMPLETE' : 'FAILED'}  |  duration ${workflow.duration}\n" +
             " ${procRows.size()} process(es), ${totTasks} task(s), ${fmtTime(totReal)} total compute time\n" +
             (heaviest ? " heaviest: ${heaviest.join(', ')}\n" : '') +
+            dupLine +
             " summary: ${summaryFile.toUriString()}\n" +
             // The RO-Crate cannot be finished from inside the pipeline: nf-prov
             // writes ro-crate-metadata.json after this handler has already run,
