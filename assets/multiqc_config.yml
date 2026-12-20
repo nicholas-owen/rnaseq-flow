@@ -47,6 +47,15 @@ extra_fn_clean_exts:
   - ".featureCounts"
   - "Aligned.sortedByCoord.out"
   - "Aligned.out"
+  # The optional read-processing steps, whose logs are <sample>.umi_extract.log,
+  # <sample>.dedup.log and <sample>.sortmerna.log. MultiQC strips .log itself.
+  - ".umi_extract"
+  # With --umi, fastp reads <sample>_1.umi.fastq.gz and names its row after it.
+  - ".umi"
+  - ".dedup"
+  - ".sortmerna"
+  - ".markdup"
+  - ".markdup.metrics"
 
 # ---- Module order (logical pipeline order, top to bottom) -------------------
 # Only the aligner that actually ran will contribute a section.
@@ -56,10 +65,27 @@ module_order:
       info: "Sequence quality of the raw input reads, before trimming."
   - fastp:
       name: "fastp: adapter and quality trimming"
+  # Present only with --remove_rrna and --umi. A module that contributed no
+  # files writes no section, so these two are harmless on an ordinary run, and
+  # listing them here is what keeps them in pipeline order: MultiQC puts a
+  # module it was not told about above everything it was.
+  - sortmerna:
+      name: "SortMeRNA: rRNA removal"
+      info: "How much of each library matched the rRNA reference and so never reached the aligner. Only the non-rRNA reads were aligned."
   - star
   - hisat2
   - salmon
   - kallisto
+  - umitools:
+      name: "UMI-tools: PCR duplicates"
+      info: "UMI extraction, and the duplicate rate found by collapsing reads that share a mapping position and a UMI. Deduplication runs on the STAR and HISAT2 routes only."
+  # Genome routes only, and only with a GTF. Picard reports the global
+  # duplication rate; dupRadar arrives as custom content, not a native module,
+  # and puts its intercept in the general statistics table. Nothing here removes
+  # reads: duplicates are marked so they can be counted.
+  - picard:
+      name: "Picard: duplicate marking"
+      info: "Global duplication rate per sample. Duplicates are marked and counted, never removed, and every count downstream reads the unmarked alignments."
   - rseqc
   - featureCounts
 

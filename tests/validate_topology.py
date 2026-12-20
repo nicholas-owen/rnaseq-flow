@@ -167,17 +167,49 @@ if os.path.exists(nf_cfg):
 wf_files = [os.path.join(WF_DIR, f) for f in os.listdir(WF_DIR) if f.endswith('.nf')]
 wf_files.append(os.path.join(ROOT, 'main.nf'))
 
+def include_aliases(text):
+    """Map each `include { X as Y }` alias to the process it points at.
+
+    Without this, an aliased include is invisible to both checks below: they
+    look the called name up in `processes` and skip anything they do not find,
+    so SAMTOOLS_INDEX_DEDUP was silently unchecked -- wrong argument count,
+    wrong emit name, either would have passed. The alias is the one case where
+    a name in a workflow is not the name in modules/local/.
+    """
+    aliases = {}
+    for block in re.findall(r'include\s*\{([^}]*)\}', text):
+        for entry in block.split(';'):
+            m = re.search(r'\b([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)',
+                          entry)
+            if m:
+                aliases[m.group(2)] = m.group(1)
+    return aliases
+
 for wf in wf_files:
     if not os.path.exists(wf):
         continue
     text = strip_comments(open(wf).read())
     rel = os.path.relpath(wf, ROOT)
+    aliases = include_aliases(text)
+
+    # An alias pointing at something that is not a process in modules/local/ is
+    # either a typo or an include from somewhere this checker does not read.
+    for alias, target in sorted(aliases.items()):
+        if target not in processes and target.isupper():
+            warn(f"{rel}: include {{ {target} as {alias} }} -> {target} is not a "
+                 f"process in modules/local/; calls to {alias} are unchecked")
+
+    def resolve(name):
+        """The module process a called name refers to, following any alias."""
+        return aliases.get(name, name)
 
     # process invocations: NAME ( ... )
     for m in re.finditer(r'\b([A-Z][A-Z0-9_]+)\s*\(', text):
         name = m.group(1)
-        if name not in processes:
+        target = resolve(name)
+        if target not in processes:
             continue   # workflow call (RNASEQ/DOWNLOAD/BUILD_INDICES) or Groovy
+        via = '' if target == name else f" (alias of {target})"
         open_idx = text.index('(', m.start())
         close_idx = match_paren(text, open_idx)
         if close_idx < 0:
@@ -185,21 +217,23 @@ for wf in wf_files:
             continue
         arg_str = text[open_idx+1:close_idx]
         n_args = len(split_top_args(arg_str))
-        expected = processes[name]['inputs']
+        expected = processes[target]['inputs']
         if n_args != expected:
-            err(f"{rel}: {name}() called with {n_args} args but module "
+            err(f"{rel}: {name}(){via} called with {n_args} args but module "
                 f"declares {expected} input channel(s)")
         else:
-            print(f"  OK  {rel}: {name}({n_args} args) == {expected} inputs")
+            print(f"  OK  {rel}: {name}({n_args} args){via} == {expected} inputs")
 
     # .out.<emit> references
     for m in re.finditer(r'\b([A-Z][A-Z0-9_]+)\.out\.([A-Za-z0-9_]+)', text):
         name, emit = m.group(1), m.group(2)
-        if name not in processes:
+        target = resolve(name)
+        if target not in processes:
             continue
-        if emit not in processes[name]['emits']:
-            err(f"{rel}: {name}.out.{emit} -> '{emit}' is not an emit of "
-                f"{name} (emits: {sorted(processes[name]['emits'])})")
+        if emit not in processes[target]['emits']:
+            via = '' if target == name else f" (alias of {target})"
+            err(f"{rel}: {name}.out.{emit}{via} -> '{emit}' is not an emit of "
+                f"{target} (emits: {sorted(processes[target]['emits'])})")
 
 # ----------------------------------------------------------------------
 # Report

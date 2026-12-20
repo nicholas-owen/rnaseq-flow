@@ -116,6 +116,28 @@
       <div class="tool-name">fastp <span class="role">(adapter &amp; quality trimming)</span></div>
       <div class="cite">Chen S, Zhou Y, Chen Y, Gu J. fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics. 2018;34(17):i884-i890. <a href="https://doi.org/10.1093/bioinformatics/bty560" target="_blank" rel="noopener">doi:10.1093/bioinformatics/bty560</a></div>
     </div>
+    <div class="tool">
+      <div class="tool-name">UMI-tools <span class="role">(UMI extraction &amp; PCR-duplicate removal, <code>--umi</code>)</span></div>
+      <div class="cite">Smith T, Heger A, Sudbery I. UMI-tools: modeling sequencing errors in Unique Molecular Identifiers to improve quantification accuracy. Genome Res. 2017;27(3):491-499. <a href="https://doi.org/10.1101/gr.209601.116" target="_blank" rel="noopener">doi:10.1101/gr.209601.116</a></div>
+    </div>
+    <div class="tool">
+      <div class="tool-name">SortMeRNA <span class="role">(rRNA filtering, <code>--remove_rrna</code>)</span></div>
+      <div class="cite">Kopylova E, Noé L, Touzet H. SortMeRNA: fast and accurate filtering of ribosomal RNAs in metatranscriptomic data. Bioinformatics. 2012;28(24):3211-3217. <a href="https://doi.org/10.1093/bioinformatics/bts611" target="_blank" rel="noopener">doi:10.1093/bioinformatics/bts611</a></div>
+    </div>
+
+    <h3>Duplication QC</h3>
+    <div class="tool">
+      <div class="tool-name">Picard MarkDuplicates <span class="role">(flags duplicates so dupRadar can count them; removes nothing)</span></div>
+      <div class="cite">Broad Institute. Picard Toolkit. <a href="https://broadinstitute.github.io/picard/" target="_blank" rel="noopener">broadinstitute.github.io/picard</a></div>
+    </div>
+    <div class="tool">
+      <div class="tool-name">dupRadar <span class="role">(PCR duplication against expression, <code>--skip_dupradar</code> to turn off)</span></div>
+      <div class="cite">Sayols S, Scherzinger D, Klein H. dupRadar: a Bioconductor package for the assessment of PCR artifacts in RNA-Seq data. BMC Bioinformatics. 2016;17(1):428. <a href="https://doi.org/10.1186/s12859-016-1276-2" target="_blank" rel="noopener">doi:10.1186/s12859-016-1276-2</a></div>
+    </div>
+    <div class="tool">
+      <div class="tool-name">Why duplication is measured and never removed</div>
+      <div class="cite">Parekh S, Ziegenhain C, Vieth B, Enard W, Hellmann I. The impact of amplification on differential expression analyses by RNA-seq. Sci Rep. 2016;6:25533. <a href="https://doi.org/10.1038/srep25533" target="_blank" rel="noopener">doi:10.1038/srep25533</a></div>
+    </div>
 
     <h3>Alignment &amp; quantification</h3>
     <div class="tool">
@@ -263,19 +285,29 @@
        bracketed tool <strong>versions</strong> from
        <code>pipeline_info/software_versions_mqc.yml</code>.</div>
     <div class="methods">
-      <p>RNA-seq data were processed with the rnaseq-flow pipeline (v1.9.1),
+      <p>RNA-seq data were processed with the rnaseq-flow pipeline (v1.10.0),
       implemented in Nextflow (Di Tommaso et al., 2017); each step ran in a
       Bioconda-based (Grüning et al., 2018) container (BioContainers; da Veiga
       Leprevost et al., 2017). Raw reads were assessed with FastQC v[&hellip;]
       (Andrews, 2010) and adapter/quality trimmed with fastp v[&hellip;] (Chen et
-      al., 2018). Trimmed reads were aligned to the [genome/transcriptome] with
+      al., 2018). [Unique molecular identifiers were moved from the read
+      sequence into the read name with umi_tools extract v[&hellip;] (Smith et
+      al., 2017), using the pattern [&hellip;], before trimming.] [Ribosomal RNA
+      reads were filtered out after trimming with SortMeRNA v[&hellip;]
+      (Kopylova et al., 2012) against [&hellip;].]
+      Trimmed reads were aligned to the [genome/transcriptome] with
       [STAR v[&hellip;] (Dobin et al., 2013) | HISAT2 v[&hellip;] (Kim et al., 2019)
       | Salmon v[&hellip;] (Patro et al., 2017) | kallisto v[&hellip;] (Bray et al.,
       2016)]. [For the pseudo-aligners, the transcriptome was extracted from the
       genome FASTA and the GTF with gffread v[&hellip;] (Pertea &amp; Pertea,
       2020), so the index and the annotation describe the same transcript set.]
       [For the genome aligners, alignments were sorted and indexed with
-      SAMtools v[&hellip;] (Danecek et al., 2021); library strandedness, read
+      SAMtools v[&hellip;] (Danecek et al., 2021); PCR duplicates were collapsed
+      on the UMI with umi_tools dedup v[&hellip;] (Smith et al., 2017,
+      <code>--method=directional</code>); duplicates were marked with Picard
+      MarkDuplicates v[&hellip;] and the duplication rate assessed against
+      expression with dupRadar v[&hellip;] (Sayols et al., 2016), no reads being
+      removed on the basis of duplication; library strandedness, read
       distribution and gene-body coverage were assessed with RSeQC v[&hellip;]
       (Wang et al., 2012), and CPM-normalised coverage tracks were generated with
       deepTools v[&hellip;] (Ramírez et al., 2016).] Gene-level counts were

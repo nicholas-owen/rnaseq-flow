@@ -506,12 +506,16 @@ flag. If your library is stranded and you use kallisto, pass `--strandedness
 forward` or `reverse` explicitly so the `--fr-stranded` / `--rf-stranded` flag
 is applied (the pipeline logs a warning when kallisto runs with `auto`).
 
+Two further options act on the reads before they reach the aligner: `--umi` for
+UMI deduplication and `--remove_rrna` for rRNA filtering. Both are in
+[4.10](#410-umi-handling-and-rrna-removal---umi---remove_rrna).
+
 ### 4.4 Staging with `--stop_at`
 
 | Value | Pipeline stops after |
 |---|---|
-| `preQC` | FastQC + fastp trimming |
-| `postQC` | Alignment, BAM indexing, RSeQC, BigWig |
+| `preQC` | FastQC + fastp trimming, plus UMI extraction and rRNA filtering when asked for |
+| `postQC` | Alignment, BAM indexing, UMI deduplication, RSeQC, BigWig, dupRadar |
 | `DE` | featureCounts + DESeq2 + edgeR, and the transcript-usage analyses: `--dtu`, `--diffsplice`, `--isoform_switch` |
 | `GSEA` *(or unset)* | Everything, incl. enrichment, fusions, splicing |
 
@@ -527,6 +531,23 @@ nextflow run main.nf --input samplesheet.csv --aligner star \
     --star_index indices/human/star_index \
     --gtf references/human/annotation.gtf --stop_at postQC -profile docker
 ```
+
+**`postQC` is the checkpoint worth using on a cohort you have not seen before.**
+It runs everything that tells you whether the libraries are usable, dupRadar
+included, and stops before the expensive half: rMATS, DESeq2, edgeR, the
+transcript-usage tests and enrichment. Read `multiqc/` and
+`dupradar/`, then continue with the same command minus `--stop_at` and with
+`-resume`:
+
+```bash
+nextflow run main.nf --input samplesheet.csv --aligner star \
+    --star_index indices/human/star_index \
+    --gtf references/human/annotation.gtf -profile docker -resume
+```
+
+Nextflow serves the alignments from its cache, so nothing is realigned. Dropping
+a bad library at this point costs one QC run rather than a whole analysis, which
+is the entire reason dupRadar is gated here rather than later.
 
 ### 4.5 Which condition results are measured against (`--reference_level`)
 
@@ -906,6 +927,153 @@ and in the Attribution group of the analysis report, alongside the pipeline's
 own licence, DOI and authorship, which come from the `manifest` scope in
 `nextflow.config` and do not change between runs.
 
+### 4.10 UMI handling and rRNA removal (`--umi`, `--remove_rrna`)
+
+Two optional steps between read QC and alignment. Both are off by default,
+because both cost run time and neither is right for every library.
+
+#### `--umi`: deduplicate on the unique molecular identifier
+
+A UMI is a random barcode ligated to each molecule before amplification, so two
+reads at the same position with the same UMI came from one original molecule and
+two with different UMIs did not. Without it, PCR duplicates are
+indistinguishable from genuinely abundant transcripts, and the usual advice for
+bulk RNA-seq is to leave duplicates alone rather than guess. A UMI turns the
+guess into a measurement.
+
+It runs as two steps around the aligner:
+
+| Step | When | What it does |
+|---|---|---|
+| `umi_tools extract` | Before fastp | Moves the UMI out of the read sequence and into the read name. Before trimming, because the UMI is the first few bases and quality trimming would take part of it |
+| `umi_tools dedup` | After alignment and indexing | Collapses reads that share a position and a UMI, and writes `results/umitools/<sample>.dedup.bam` |
+
+```bash
+nextflow run main.nf --input samplesheet.csv --aligner star \
+    --star_index indices/human/star_index \
+    --gtf references/human/annotation.gtf \
+    --umi --umitools_bc_pattern NNNNNNNN \
+    -profile docker
+```
+
+`--umitools_bc_pattern` is required and describes the layout of read 1: `N` is a
+UMI base, `X` a base to keep, `C` a cell barcode. `NNNNNNNN` is an 8 bp UMI at
+the very start of the read, which covers most bulk kits. `--umitools_bc_pattern2`
+does the same for read 2, for the chemistries that carry a UMI on both mates;
+leave it unset and read 2 keeps its full sequence while the read-1 UMI is
+written into both read names.
+
+Get the pattern from your kit's datasheet, and then check it. This is the one
+setting here that can be wrong without anything failing: `umi_tools` collapses
+reads on whatever bases it was told to take, and no later step can tell a
+correct pattern from an incorrect one. The run records what it used in
+`pipeline_info/run_manifest.json` under `analysis.read_processing`, and the
+Quarto report shows it in the run overview, so the value is checkable after the
+fact rather than only visible in a shell history.
+
+**Deduplication only happens on `--aligner star` and `hisat2`.** `umi_tools
+dedup` reads a coordinate-sorted BAM, and Salmon and kallisto produce none. A
+`--umi` run on either still extracts the UMI, and then nothing uses it: the
+quantification counts PCR duplicates exactly as it would without the flag. The
+run says so on the console, in the report, and in the manifest as
+`dedup_applied: false`. If your library has UMIs and you want them used, pick a
+genome aligner.
+
+With `--umi` the deduplicated BAM is what everything downstream reads: RSeQC,
+the coverage tracks, rMATS and featureCounts all take
+`results/umitools/<sample>.dedup.bam` rather than the aligner's own BAM, which
+stays in `results/star/` or `results/hisat2/` for comparison.
+`umi_tools dedup` is single-threaded and its memory scales with the number of
+reads at the busiest position, so a deep library over a small transcriptome is
+the expensive case.
+
+#### `--remove_rrna`: filter rRNA out before alignment
+
+Worth doing when the library was made without poly(A) selection. Total-RNA and
+rRNA-depletion kits leave anywhere from a few percent to tens of percent rRNA
+behind, and those reads consume depth and inflate the TPM denominator. A poly(A)
+library is usually under 1% rRNA, where SortMeRNA costs more run time than it
+returns.
+
+```bash
+nextflow run main.nf --input samplesheet.csv --aligner star \
+    --star_index indices/human/star_index \
+    --gtf references/human/annotation.gtf \
+    --remove_rrna --rrna_fasta references/rrna/smr_v4.3_default_db.fasta \
+    -profile docker
+```
+
+`--rrna_fasta` is required and is the rRNA sequences to match against. The usual
+choice is the default database SortMeRNA ships with,
+`data/rRNA_databases/smr_v4.3_default_db.fasta` in its release tarball
+([4.3.7 on GitHub](https://github.com/sortmerna/sortmerna/releases)), which
+covers the SILVA bacterial, archaeal and eukaryotic SSU and LSU sets plus the
+Rfam 5S and 5.8S families. It is about 15 MB. A glob works too, if you would
+rather point at several FASTA files:
+
+```bash
+--remove_rrna --rrna_fasta 'references/rrna/*.fasta'
+```
+
+Quote the glob so the shell passes it through rather than expanding it; the
+pipeline resolves it and SortMeRNA gets one `--ref` per file. Do not point this
+at a genome: SortMeRNA builds an index into the task directory on every sample,
+which is seconds for the default database and hours for a genome.
+
+Only the non-rRNA reads go to the aligner, so the percentage in
+`results/sortmerna/<sample>.sortmerna.log` is the share of the library that the
+rest of the results never see. Both percentages also appear in the MultiQC
+report, next to the UMI duplicate rate when `--umi` was used.
+
+### 4.11 Duplication QC (`--skip_dupradar`)
+
+Runs by default on `--aligner star` and `hisat2` when `--gtf` is given. Picard
+MarkDuplicates flags duplicates and dupRadar measures them, producing
+`dupradar/` ([OUTPUTS.md §2](OUTPUTS.md#2-alignment-star-or-hisat2)). Neither
+step removes a read, and there is no option to.
+
+The question it answers is one a single duplication percentage cannot. A highly
+expressed gene produces reads at the same coordinates honestly, so a library at
+60% duplication might be deeply sequenced or might be a failed prep, and the
+number alone does not say which. dupRadar plots each gene's duplication rate
+against its expression: duplication at the right of that plot, where expression
+is high, is expected, and duplication at the left is the artefact signature.
+The fitted intercept is that left-hand value, and it is in the MultiQC general
+statistics table as `dupInt`. It is an odds rather than a percentage: the odds
+of a read being a duplicate at 1 read per kilobase, so 0.05 is a rate of about
+5% and 1 is a rate of one half.
+
+```bash
+nextflow run main.nf --input samplesheet.csv --aligner star \
+    --star_index indices/human/star_index \
+    --gtf references/human/annotation.gtf \
+    --skip_dupradar \
+    -profile docker
+```
+
+Pass `--skip_dupradar` on its own to turn both steps off. Do not pass it a
+value: `--skip_dupradar false` is a double negative, and omitting the flag is
+how you ask for the step.
+
+Reasons to skip it: Picard adds a pass over every BAM and dupRadar counts each
+one twice, which is real time on a large human cohort, and neither runs at all
+on Salmon or kallisto, which produce no BAM. Otherwise leave it on. It is the
+only thing in the pipeline that can tell you a library is not worth analysing
+before you analyse it, which is what makes `--stop_at postQC`
+([4.4](#44-staging-with---stop_at)) worth running first on a new cohort.
+
+There is no pass or fail. Compare samples of similar depth within a run, and
+treat an outlier as a library to drop, re-prep or re-sequence. Deep sequencing
+does not explain a high intercept: it raises the overall duplication rate, not
+this value.
+The console prints the range and names the highest sample at the end of every
+run that computed it.
+
+With `--umi`, dupRadar measures the BAM from before deduplication, which is the
+only point where there is still duplication to measure. Reading its intercept
+against the UMI-aware count in `umitools/<sample>.dedup.log` is what tells you
+whether the UMIs were worth including in the prep.
+
 ---
 
 ## 5. Profiles & execution
@@ -1143,7 +1311,7 @@ image supplied locally.
 > Put the plugin directory in place and set `NXF_OFFLINE`:
 >
 > ```bash
-> cp -r singularity-1.8.0/plugins/nf-prov-1.7.0 ~/.nextflow/plugins/
+> cp -r singularity-1.10.0/plugins/nf-prov-1.7.0 ~/.nextflow/plugins/
 > export NXF_OFFLINE=true
 > ```
 >
@@ -1161,8 +1329,14 @@ A prepared bundle of every container the pipeline uses is published on Zenodo:
 >
 > A concept DOI: it resolves to the most recent bundle.
 
-It holds 27 Singularity images (~7 GB), the `nf-prov` plugin, a `tre.config`
-profile, and a README.
+The v1.10.0 bundle holds 31 Singularity images, the `nf-prov` plugin, a
+`tre.config` profile, and a README.
+
+**Four of the images are new**: dupRadar, Picard, SortMeRNA and UMI-tools. The
+v1.8.0 bundle holds the other 27. If that is the one you have, v1.10.0 still runs
+with it as long as you pass `--skip_dupradar` on `--aligner star` and `hisat2`,
+and leave `--umi` and `--remove_rrna` off. Salmon and kallisto runs need no extra
+flag.
 
 **Match the bundle to your checkout by commit, not by release number.** The
 container set moves between releases, and the bundle's filename is a label
@@ -1182,8 +1356,8 @@ Download it outside the TRE, transfer it in by whatever route your environment
 allows, then:
 
 ```bash
-tar -xf rnaseq-flow-1.8.0-singularity.tar
-export NXF_SINGULARITY_CACHEDIR=$PWD/singularity-1.8.0
+tar -xf rnaseq-flow-1.10.0-singularity.tar
+export NXF_SINGULARITY_CACHEDIR=$PWD/singularity-1.10.0
 ```
 
 ```bash
@@ -1200,11 +1374,11 @@ The `tre` profile disables Wave and pins the eight Conda-declared processes
 with whichever executor profile you need: `tre,sge` above, `tre,slurm` on a
 Slurm cluster, or `tre` alone for a local run.
 
-Verify the download before transferring it, since a truncated 7 GB file fails in
-confusing ways much later:
+Verify the download before transferring it, since a truncated file this size
+fails in confusing ways much later:
 
 ```bash
-sha256sum -c rnaseq-flow-1.8.0-singularity.tar.sha256
+sha256sum -c rnaseq-flow-1.10.0-singularity.tar.sha256
 ```
 
 **Points worth knowing:**
@@ -1212,10 +1386,10 @@ sha256sum -c rnaseq-flow-1.8.0-singularity.tar.sha256
 - **The bundle is pinned to a release.** Container references are resolved per
   release, so the bundle has to match the pipeline. A mismatch surfaces as a
   process failing to find its image, not as a clear version error. The v1.8.0
-  bundle is the current one and also works with v1.9.0 and v1.9.1, whose
-  containers are unchanged. Its `README.txt` records the exact commit it
-  was built from if you need to check. Earlier bundles do not work with this
-  release: v1.8.0 derives the transcriptome from the GTF and added `gffread`,
+  bundle is complete for v1.8.0, v1.9.0 and v1.9.1, and covers v1.10.0 apart
+  from the four images named above. Each bundle's `README.txt` records the exact
+  commit it was built from if you need to check. Bundles before v1.8.0 do not
+  work with this release: v1.8.0 derives the transcriptome from the GTF and added `gffread`,
   and v1.7.0 before it moved every Bioconductor package to release 3.22, so the
   container references and the Conda specs have both changed twice.
 - **The `tre` profile only works with the bundle.** The eight Conda-built images
@@ -1236,7 +1410,7 @@ sha256sum -c rnaseq-flow-1.8.0-singularity.tar.sha256
   registry and nothing pins them by digest. A run from 2026 and the same command
   in 2028 will therefore resolve whatever the Conda channels hold then, and the
   two are not guaranteed to be identical. Everything else is pinned: the other
-  24 processes name a fixed biocontainer tag, and `versions.yml` records the
+  29 processes name a fixed biocontainer tag, and `versions.yml` records the
   version each tool actually reported, so a result states the software that
   produced it even where it cannot recreate it. If you need a release to stay
   re-runnable, keep its Singularity bundle.

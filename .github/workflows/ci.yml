@@ -57,6 +57,34 @@ jobs:
       - name: Report, R and module checks
         run: python tests/check_report.py
 
+      # overview.html carries its own model of the pipeline, so it can drift
+      # from modules/local/ while still rendering perfectly. This catches a
+      # module the map never gained and an id that no longer resolves.
+      - name: Workflow map matches the modules
+        run: python tests/check_overview.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # workflow_map.svg is generated from the model inside overview.html, so a
+      # change to that model without a rebuild leaves the committed image
+      # describing an older pipeline. Regenerating and diffing is what keeps
+      # them honest.
+      #
+      # The SVG only. workflow_map.png is a raster of it, and resvg picks
+      # different fonts on a runner than on a developer's machine, so its bytes
+      # differ legitimately and a diff on it would always fail. The SVG names
+      # fonts rather than embedding glyphs, so it is byte-identical anywhere.
+      # No npm install: build_map.js uses only fs, path and vm for the SVG, and
+      # requires @resvg/resvg-js lazily inside the --png branch, which is not
+      # taken here.
+      - name: Workflow map is up to date
+        run: |
+          node docs/build_map.js
+          git diff --exit-code -- workflow_map.svg \
+            || { echo "workflow_map.svg is stale: run 'node docs/build_map.js' and commit the result"; exit 1; }
+
   stub:
     name: stub run
     runs-on: ubuntu-latest
@@ -104,7 +132,7 @@ jobs:
       # expression in it and said nothing.
       - name: Genome route produced every result directory
         run: |
-          for d in fastqc fastp star rseqc bam_to_bigwig featurecounts \
+          for d in fastqc fastp star rseqc bam_to_bigwig featurecounts dupradar \
                    deseq2_output edger_output rmats_output gprofiler_output \
                    multiqc quarto_report pipeline_info; do
             if [ ! -d "$RUNNER_TEMP/out_star/$d" ]; then
@@ -135,6 +163,137 @@ jobs:
             fi
             echo "ok: $d"
           done
+
+      # dupRadar runs by default on the genome route, so the STAR assertions
+      # above already cover its presence. These two cover what a default-on step
+      # makes easy to get wrong: the reproduce/ folder, which is published from
+      # inside the process rather than by a pattern and so can silently come out
+      # empty, and the skip flag, which is the first skip_* in the pipeline.
+      - name: dupRadar publishes its figures and a reproduce folder
+        run: |
+          for f in reproduce/duprate_exp_dens.R \
+                   reproduce/duprate_exp_boxplot.R \
+                   reproduce/expression_hist.R; do
+            if [ ! -f "$RUNNER_TEMP/out_star/dupradar/$f" ]; then
+              echo "missing: dupradar/$f"
+              find "$RUNNER_TEMP/out_star/dupradar" -type f | sed 's/^/  /'
+              exit 1
+            fi
+            echo "ok: dupradar/$f"
+          done
+          # One matrix per sample, counted rather than looked for. Publishing the
+          # folder instead of the files in it makes each sample delete the one
+          # before, which leaves a matrix in place and passes a presence check.
+          n=$(ls "$RUNNER_TEMP/out_star/dupradar/reproduce" | grep -c '_dup_matrix\.csv\.gz$')
+          echo "dupRadar matrices for 4 samples: $n"
+          [ "$n" = "4" ]
+          ls "$RUNNER_TEMP/out_star/dupradar" | grep -q '_duprate_exp_dens\.svg$'
+          ls "$RUNNER_TEMP/out_star/dupradar" | grep -q '\.markdup\.metrics\.txt$'
+          # The marked BAM is an intermediate and must not be published: a third
+          # BAM per sample beside the aligner's and the deduplicated one is the
+          # mistake this asserts against.
+          if ls "$RUNNER_TEMP/out_star/dupradar" | grep -q '\.markdup\.bam$'; then
+            echo "the marked BAM was published; it is meant to stay in work/"
+            exit 1
+          fi
+
+      - name: --skip_dupradar suppresses both steps
+        run: |
+          nextflow run main.nf -profile test -stub-run \
+            --input      "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+            --aligner    star \
+            --star_index "$RUNNER_TEMP/fixtures/star_index" \
+            --gtf        "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --skip_dupradar \
+            --outdir     "$RUNNER_TEMP/out_nodup"
+          if [ -d "$RUNNER_TEMP/out_nodup/dupradar" ]; then
+            echo "dupradar/ exists on a --skip_dupradar run"
+            ls -1 "$RUNNER_TEMP/out_nodup/dupradar"
+            exit 1
+          fi
+          # The rest of the route still has to run, which is what distinguishes
+          # a working skip from a broken gate that took featureCounts with it.
+          for d in star rseqc featurecounts deseq2_output; do
+            if [ ! -d "$RUNNER_TEMP/out_nodup/$d" ]; then
+              echo "--skip_dupradar also suppressed $d"
+              exit 1
+            fi
+          done
+          echo "ok: dupradar skipped, the route intact"
+
+      # UMI handling and rRNA removal, both on, on the route where both apply.
+      # Three things can go wrong here and none of them shows up in a run log:
+      # the reads can bypass an inserted step (phase 0.1 made ch_analysis_reads
+      # the single handover point precisely so they cannot), the deduplicated
+      # BAM can go unindexed, and the post-alignment steps can keep reading the
+      # pre-dedup BAM. The directory assertions cover the first two; the third
+      # is covered by ch_bams being reassigned, which the arity check sees.
+      - name: UMI and rRNA removal on the genome route
+        run: |
+          nextflow run main.nf -profile test -stub-run \
+            --input               "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+            --aligner             star \
+            --star_index          "$RUNNER_TEMP/fixtures/star_index" \
+            --gtf                 "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --umi \
+            --umitools_bc_pattern NNNNNNNN \
+            --remove_rrna \
+            --rrna_fasta          "$RUNNER_TEMP/fixtures/rrna.fasta" \
+            --outdir              "$RUNNER_TEMP/out_umi"
+          for d in fastqc fastp umitools sortmerna star featurecounts \
+                   deseq2_output multiqc quarto_report pipeline_info; do
+            if [ ! -d "$RUNNER_TEMP/out_umi/$d" ]; then
+              echo "missing: $d"
+              ls -1 "$RUNNER_TEMP/out_umi"
+              exit 1
+            fi
+            echo "ok: $d"
+          done
+          # The deduplicated BAM and its index, which is the pair every
+          # post-alignment step is given.
+          ls "$RUNNER_TEMP/out_umi/umitools" | grep -q '\.dedup\.bam$'
+          ls "$RUNNER_TEMP/out_umi/umitools" | grep -q '\.dedup\.bam\.bai$'
+
+      # --umi on a pseudo-aligner is half a feature: the UMI is extracted and
+      # then nothing can use it, because umi_tools dedup needs a BAM. That has
+      # to be said out loud. A silent version of this would have the run report
+      # UMI handling while every PCR duplicate was still counted.
+      - name: UMI without deduplication says so
+        run: |
+          nextflow run main.nf -profile test -stub-run \
+            --input               "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+            --aligner             salmon \
+            --salmon_index        "$RUNNER_TEMP/fixtures/salmon_index" \
+            --gtf                 "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --umi \
+            --umitools_bc_pattern NNNNNNNN \
+            --outdir              "$RUNNER_TEMP/out_umi_salmon" \
+            -ansi-log false 2>&1 | tee umi_salmon.log
+          grep -q "still counts PCR duplicates" umi_salmon.log
+          if [ -d "$RUNNER_TEMP/out_umi_salmon/umitools" ] &&
+             ls "$RUNNER_TEMP/out_umi_salmon/umitools" | grep -q '\.dedup\.bam$'; then
+            echo "a deduplicated BAM exists on a route that produces no BAM"
+            exit 1
+          fi
+          echo "ok: extraction ran, deduplication did not"
+
+      # --umi with no pattern reaches umi_tools extract's own usage message
+      # after the containers are pulled. Refusing by name up front is the
+      # difference between a two-second error and a two-minute one.
+      - name: UMI without a pattern is refused by name
+        run: |
+          if nextflow run main.nf -profile test -stub-run --validate_only \
+               --input      "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+               --aligner    star \
+               --star_index "$RUNNER_TEMP/fixtures/star_index" \
+               --gtf        "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+               --umi \
+               --outdir     "$RUNNER_TEMP/out_umi_nopattern" \
+               -ansi-log false 2>&1 | tee umi_nopattern.log; then
+            echo "run accepted --umi with nothing to find the UMI by"
+            exit 1
+          fi
+          grep -q "requires --umitools_bc_pattern" umi_nopattern.log
 
       # Without --gtf there is no gene annotation, so featureCounts, rMATS and
       # therefore differential expression cannot run. The run should say so and

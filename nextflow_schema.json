@@ -62,6 +62,53 @@
         }
       }
     },
+    "read_processing_options": {
+      "title": "Read processing",
+      "type": "object",
+      "description": "Optional steps between read QC and alignment: UMI handling and rRNA removal. Both are off by default.",
+      "properties": {
+        "umi": {
+          "type": "boolean",
+          "default": false,
+          "description": "Extract the UMI into the read name before trimming (umi_tools extract), then deduplicate the aligned BAM on it (umi_tools dedup). Requires --umitools_bc_pattern. Deduplication needs a BAM, so it runs on --aligner star and hisat2 only; on salmon or kallisto the UMI is extracted and then unused, which the run reports."
+        },
+        "umitools_bc_pattern": {
+          "type": "string",
+          "description": "UMI layout for read 1, e.g. 'NNNNNNNN' for an 8 bp UMI at the start of the read. N marks a UMI base, X a base to keep, C a cell barcode. Required with --umi."
+        },
+        "umitools_bc_pattern2": {
+          "type": "string",
+          "description": "UMI layout for read 2, when the chemistry carries one there as well. Left unset, read 2 keeps its full sequence and the read-1 UMI is written into both read names."
+        },
+        "umi_dedup_method": {
+          "type": "string",
+          "default": "directional",
+          "enum": ["unique", "percentile", "cluster", "adjacency", "directional"],
+          "description": "How umi_tools dedup groups UMIs at a position. 'directional' builds a network of UMIs within one edit distance and keeps the most abundant node, which tolerates sequencing error in the UMI itself; 'unique' collapses only exact matches."
+        },
+        "remove_rrna": {
+          "type": "boolean",
+          "default": false,
+          "description": "Filter rRNA reads out with SortMeRNA after trimming and before alignment. Requires --rrna_fasta. Worth it for a total-RNA or rRNA-depletion library; a poly(A) library is usually under 1% rRNA."
+        },
+        "rrna_fasta": {
+          "type": "string",
+          "description": "rRNA reference FASTA, or a glob matching several. The usual choice is data/rRNA_databases/smr_v4.3_default_db.fasta from the SortMeRNA release tarball, which covers the SILVA SSU and LSU sets plus the Rfam 5S and 5.8S families."
+        }
+      }
+    },
+    "qc_options": {
+      "title": "Quality control",
+      "type": "object",
+      "description": "Post-alignment QC steps that run by default and can be switched off.",
+      "properties": {
+        "skip_dupradar": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip Picard MarkDuplicates and dupRadar. They run by default on --aligner star and hisat2 when --gtf is given, and measure whether a library's duplication is PCR artefact or natural over-sequencing of highly expressed genes. Nothing is removed from any count either way: MarkDuplicates only sets the 0x400 flag so dupRadar can count, and every downstream step reads the aligner's own BAM. Omit this flag to run them rather than passing it a value, since --skip_dupradar false is a double negative."
+        }
+      }
+    },
     "reference_genome_options": {
       "title": "Reference genome options",
       "type": "object",
@@ -348,6 +395,8 @@
   "allOf": [
     { "$ref": "#/$defs/input_output_options" },
     { "$ref": "#/$defs/alignment_quantification_options" },
+    { "$ref": "#/$defs/read_processing_options" },
+    { "$ref": "#/$defs/qc_options" },
     { "$ref": "#/$defs/reference_genome_options" },
     { "$ref": "#/$defs/analysis_options" },
     { "$ref": "#/$defs/reference_download_options" },

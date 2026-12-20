@@ -260,6 +260,7 @@
           <li><a href="#mode-indices">Mode 2: build indices</a></li>
           <li><a href="#mode-analysis">Mode 3: run the analysis</a></li>
           <li><a href="#aligner-choice">Choosing an aligner</a></li>
+          <li><a href="#read-processing">Read processing: UMIs and rRNA</a></li>
           <li><a href="#stop-at">Stopping early</a></li>
           <li><a href="#counts-entry">Starting from counts</a></li>
           <li><a href="#resume">Resuming a run</a></li>
@@ -318,7 +319,7 @@
          configuring a run, to reading every file the pipeline writes. One page,
          no external dependencies, works offline.</p>
       <div class="hero-meta">
-        <span>Pipeline 1.9.1</span>
+        <span>Pipeline 1.10.0</span>
         <span>Nextflow &ge; 25.10.0</span>
         <span>DSL2</span>
         <span>GPL-3.0</span>
@@ -418,14 +419,24 @@
 
   <ol class="steps">
     <li><strong>Read QC and trimming</strong>
-        FastQC on the raw reads, then fastp for adapter and quality trimming.</li>
+        FastQC on the raw reads, then fastp for adapter and quality trimming.
+        Two optional steps sit either side of it: <code>umi_tools extract</code>
+        before trimming with <code>--umi</code>, and SortMeRNA rRNA filtering
+        after it with <code>--remove_rrna</code>
+        (<a href="#read-processing">read processing</a>).</li>
     <li><strong>Alignment or quantification</strong>
         STAR or HISAT2 align to the genome and produce sorted, indexed BAMs.
         Salmon or Kallisto quantify against the transcriptome without producing
         alignments.</li>
     <li><strong>Post-alignment QC</strong>
-        Genome aligners only. RSeQC measures strandedness, read distribution and
-        gene-body coverage; deepTools writes CPM-normalised BigWig tracks.</li>
+        Genome aligners only. <code>umi_tools dedup</code> collapses PCR
+        duplicates on the UMI with <code>--umi</code>; RSeQC measures
+        strandedness, read distribution and gene-body coverage; deepTools writes
+        CPM-normalised BigWig tracks; and Picard plus dupRadar measure whether
+        the library's duplication is artefact or expression, unless
+        <code>--skip_dupradar</code>. Everything here is reached by
+        <code>--stop_at postQC</code>, the checkpoint to run first on a new
+        cohort.</li>
     <li><strong>Gene-level counts</strong>
         featureCounts for the genome routes, or tximport summarising
         transcript quantification to gene level for the pseudo-aligners.</li>
@@ -826,6 +837,34 @@ treat_2,/data/treat_2_R1.fastq.gz,/data/treat_2_R2.fastq.gz,treatment,b2</code><
   </table>
   </div>
 
+  <h4>Read processing</h4>
+  <p>Both steps are off by default. They act on the reads between trimming and
+     alignment, and each needs a second parameter to do anything. See
+     <a href="#read-processing">Read processing</a> under Usage.</p>
+  <div class="tablewrap">
+  <table class="params">
+    <thead><tr><th>Parameter</th><th>Req</th><th>Default</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>--umi</code></td><td class="req">No</td><td><code>false</code></td><td>Extract the UMI into the read name before trimming, then deduplicate the aligned BAM on it. Deduplication needs a BAM, so it happens on <code>star</code>/<code>hisat2</code> only</td></tr>
+      <tr><td><code>--umitools_bc_pattern</code></td><td class="req">Yes*</td><td>&ndash;</td><td>UMI layout for read 1. <code>N</code> a UMI base, <code>X</code> a base to keep, <code>C</code> a cell barcode. An 8 bp UMI at the start is <code>NNNNNNNN</code>. Required with <code>--umi</code></td></tr>
+      <tr><td><code>--umitools_bc_pattern2</code></td><td class="req">No</td><td>&ndash;</td><td>UMI layout for read 2, for chemistries that carry one there too</td></tr>
+      <tr><td><code>--umi_dedup_method</code></td><td class="req">No</td><td><code>directional</code></td><td><code>unique</code>, <code>percentile</code>, <code>cluster</code>, <code>adjacency</code> or <code>directional</code></td></tr>
+      <tr><td><code>--remove_rrna</code></td><td class="req">No</td><td><code>false</code></td><td>Filter rRNA out with SortMeRNA after trimming and before alignment</td></tr>
+      <tr><td><code>--rrna_fasta</code></td><td class="req">Yes*</td><td>&ndash;</td><td>rRNA reference FASTA, or a quoted glob over several. Required with <code>--remove_rrna</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h4>Quality control</h4>
+  <div class="tablewrap">
+  <table class="params">
+    <thead><tr><th>Parameter</th><th>Req</th><th>Default</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>--skip_dupradar</code></td><td class="req">No</td><td><code>false</code></td><td>Skip Picard MarkDuplicates and dupRadar, which otherwise run on <code>star</code>/<code>hisat2</code> with a <code>--gtf</code>. Neither removes reads. Pass the flag on its own, never <code>--skip_dupradar false</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
   <h4>Analysis options</h4>
   <div class="tablewrap">
   <table class="params">
@@ -964,13 +1003,17 @@ process.queue    = <span class="str">'normal'</span></code></pre></div>
   <p>A prepared bundle of every container is published on Zenodo at
      <a href="https://doi.org/10.5281/zenodo.21880328" target="_blank" rel="noopener">doi.org/10.5281/zenodo.21880328</a>,
      a concept DOI resolving to the most recent bundle.
-     It holds 27 Singularity images (about 7 GB), a <code>tre.config</code>
-     profile and a README. Download it outside the TRE, verify it, transfer it in,
-     then:</p>
+     The v1.10.0 bundle holds 31 Singularity images, a
+     <code>tre.config</code> profile and a README. Four of the images are new:
+     dupRadar, Picard, SortMeRNA and UMI-tools. With the v1.8.0 bundle, which
+     holds the other 27, pass <code>--skip_dupradar</code> on
+     <code>--aligner star</code> and <code>hisat2</code>, and leave
+     <code>--umi</code> and <code>--remove_rrna</code> off. Download it outside
+     the TRE, verify it, transfer it in, then:</p>
 
-  <div class="codeblock"><pre><code>sha256sum -c rnaseq-flow-1.8.0-singularity.tar.sha256
-tar -xf rnaseq-flow-1.8.0-singularity.tar
-export NXF_SINGULARITY_CACHEDIR=$PWD/singularity-1.8.0
+  <div class="codeblock"><pre><code>sha256sum -c rnaseq-flow-1.10.0-singularity.tar.sha256
+tar -xf rnaseq-flow-1.10.0-singularity.tar
+export NXF_SINGULARITY_CACHEDIR=$PWD/singularity-1.10.0
 
 nextflow run main.nf -c $NXF_SINGULARITY_CACHEDIR/tre.config \
     -profile tre,sge \
@@ -984,10 +1027,11 @@ nextflow run main.nf -c $NXF_SINGULARITY_CACHEDIR/tre.config \
      images. Combine it with whichever executor profile you need.</p>
 
   <ul>
-    <li>The bundle is pinned to a release. v1.8.0 is the current one and also
-        works with v1.9.0 and v1.9.1, whose containers are unchanged. Its
+    <li>The bundle is pinned to a release. The v1.8.0 one is complete for
+        v1.8.0, v1.9.0 and v1.9.1, and covers v1.10.0 apart from the four images
+        named above. Each bundle's
         <code>README.txt</code> records the exact commit it was built from if
-        you need to check. Earlier bundles do not work with this release:
+        you need to check. Bundles before v1.8.0 do not work with this release:
         v1.8.0 derives the transcriptome from the GTF and added
         <code>gffread</code>, and v1.7.0 before it moved every Bioconductor
         package to release 3.22, so both the container references and the Conda
@@ -1447,14 +1491,114 @@ nextflow run main.nf --build_indices --aligner kallisto \
        differential expression is skipped on those two routes.</p>
   </div>
 
+  <h3 id="read-processing">Read processing: UMIs and rRNA <a class="anchor" href="#read-processing">#</a></h3>
+
+  <p>Two optional steps between read QC and alignment. Both are off by default,
+     because both cost run time and neither is right for every library.</p>
+
+  <h4>UMI deduplication (<code>--umi</code>)</h4>
+
+  <p>A UMI is a random barcode ligated to each molecule before amplification, so
+     two reads at the same position with the same UMI came from one original
+     molecule and two with different UMIs did not. Without one, PCR duplicates
+     cannot be told apart from genuinely abundant transcripts, which is why the
+     usual advice for bulk RNA-seq is to leave duplicates alone. A UMI turns
+     that guess into a measurement.</p>
+
+  <p>It runs as two steps around the aligner. <code>umi_tools extract</code>
+     moves the UMI out of the read sequence and into the read name, before
+     fastp, because the UMI sits at the start of the read and quality trimming
+     would otherwise take part of it. After alignment and indexing,
+     <code>umi_tools dedup</code> collapses reads that share a position and a
+     UMI and writes <code>results/umitools/&lt;sample&gt;.dedup.bam</code>.</p>
+
+  <div class="codeblock"><pre><code>nextflow run main.nf \
+    <span class="flag">--input</span> samplesheet.csv \
+    <span class="flag">--aligner</span> star \
+    <span class="flag">--star_index</span> indices/human/star_index \
+    <span class="flag">--gtf</span> references/human/annotation.gtf \
+    <span class="flag">--umi</span> <span class="flag">--umitools_bc_pattern</span> NNNNNNNN \
+    -profile docker</code></pre></div>
+
+  <p><code>--umitools_bc_pattern</code> is required and describes read 1:
+     <code>N</code> is a UMI base, <code>X</code> a base to keep,
+     <code>C</code> a cell barcode. <code>NNNNNNNN</code> is an 8 bp UMI at the
+     very start of the read, which covers most bulk kits.
+     <code>--umitools_bc_pattern2</code> does the same for read 2, for the
+     chemistries that carry a UMI on both mates.</p>
+
+  <div class="box warn">
+    <span class="t">Get the pattern from the kit's datasheet, then check it</span>
+    <p>This is the one setting here that can be wrong without anything failing.
+       <code>umi_tools</code> collapses reads on whatever bases it was told to
+       take, and no later step can tell a correct pattern from an incorrect one.
+       The run records what it used in
+       <code>pipeline_info/run_manifest.json</code> under
+       <code>analysis.read_processing</code>, and the Quarto report shows it in
+       the run overview, so the value stays checkable after the fact rather than
+       living only in a shell history.</p>
+  </div>
+
+  <div class="box warn">
+    <span class="t">Deduplication needs a BAM, so it runs on STAR and HISAT2 only</span>
+    <p>A <code>--umi</code> run on Salmon or Kallisto still extracts the UMI, and
+       then nothing uses it: the quantification counts PCR duplicates exactly as
+       it would without the flag. The run says so on the console, in the report,
+       and in the manifest as <code>dedup_applied: false</code>. If your library
+       has UMIs and you want them used, pick a genome aligner.</p>
+  </div>
+
+  <p>With <code>--umi</code> the deduplicated BAM is what everything downstream
+     reads: RSeQC, the coverage tracks, rMATS and featureCounts all take
+     <code>results/umitools/&lt;sample&gt;.dedup.bam</code> rather than the
+     aligner's own BAM, which stays in <code>results/star/</code> or
+     <code>results/hisat2/</code> for comparison.
+     <code>umi_tools dedup</code> is single-threaded, and its memory scales with
+     the number of reads at the busiest position rather than with the file size,
+     so a deep library over a small transcriptome is the expensive case.</p>
+
+  <h4>rRNA removal (<code>--remove_rrna</code>)</h4>
+
+  <p>Worth doing when the library was made without poly(A) selection. Total-RNA
+     and rRNA-depletion kits leave anywhere from a few percent to tens of
+     percent rRNA behind, and those reads consume sequencing depth and inflate
+     the TPM denominator. A poly(A) library is usually under 1% rRNA, where
+     SortMeRNA costs more run time than it returns.</p>
+
+  <div class="codeblock"><pre><code>nextflow run main.nf \
+    <span class="flag">--input</span> samplesheet.csv \
+    <span class="flag">--aligner</span> star \
+    <span class="flag">--star_index</span> indices/human/star_index \
+    <span class="flag">--gtf</span> references/human/annotation.gtf \
+    <span class="flag">--remove_rrna</span> \
+    <span class="flag">--rrna_fasta</span> references/rrna/smr_v4.3_default_db.fasta \
+    -profile docker</code></pre></div>
+
+  <p><code>--rrna_fasta</code> is required. The usual choice is the default
+     database SortMeRNA ships with,
+     <code>data/rRNA_databases/smr_v4.3_default_db.fasta</code> in its
+     <a href="https://github.com/sortmerna/sortmerna/releases" target="_blank" rel="noopener">release
+     tarball</a>, which covers the SILVA bacterial, archaeal and eukaryotic SSU
+     and LSU sets plus the Rfam 5S and 5.8S families, in about 15 MB. A quoted
+     glob such as <code>'references/rrna/*.fasta'</code> works too, and
+     SortMeRNA gets one <code>--ref</code> per file. Do not point this at a
+     genome: SortMeRNA builds an index into the task directory for every sample,
+     which is seconds for the default database and hours for a genome.</p>
+
+  <p>Only the non-rRNA reads go to the aligner, so the percentage in
+     <code>results/sortmerna/&lt;sample&gt;.sortmerna.log</code> is the share of
+     the library that the rest of the results never see. It appears in the
+     MultiQC report too, next to the UMI duplicate rate when
+     <code>--umi</code> was used.</p>
+
   <h3 id="stop-at">Stopping early <a class="anchor" href="#stop-at">#</a></h3>
 
   <div class="tablewrap">
   <table>
     <thead><tr><th>Value</th><th>The pipeline stops after</th></tr></thead>
     <tbody>
-      <tr><td><code>preQC</code></td><td>FastQC and fastp trimming</td></tr>
-      <tr><td><code>postQC</code></td><td>Alignment, BAM indexing, RSeQC, BigWig</td></tr>
+      <tr><td><code>preQC</code></td><td>FastQC and fastp trimming, plus UMI extraction and rRNA filtering when asked for</td></tr>
+      <tr><td><code>postQC</code></td><td>Alignment, BAM indexing, UMI deduplication, RSeQC, BigWig, dupRadar</td></tr>
       <tr><td><code>DE</code></td><td>featureCounts, DESeq2, edgeR, and the transcript-usage analyses: <code>--dtu</code>, <code>--diffsplice</code> and <code>--isoform_switch</code></td></tr>
       <tr><td><code>GSEA</code> <em>(or unset)</em></td><td>Everything, including enrichment, rMATS and fusion calling</td></tr>
     </tbody>
@@ -1842,6 +1986,9 @@ nextflow run main.nf \
   <pre class="plain">results/
 ├── fastqc/             Raw-read QC (FastQC)
 ├── fastp/              Trimmed reads + trimming reports
+├── umitools/           UMI logs and the deduplicated BAM (--umi)
+├── sortmerna/          How much of each library was rRNA (--remove_rrna)
+├── dupradar/           PCR duplication or high expression? (genome aligners)
 ├── star/   | hisat2/   Aligned BAMs, indices, alignment logs
 ├── salmon/ | kallisto/ Transcript-level quantification
 ├── rseqc/              Strandedness, read distribution, gene-body coverage
@@ -1902,6 +2049,54 @@ nextflow run main.nf \
      12 bases or so. That is expected. The fastp report shows reads before and
      after filtering; a large drop in read count means aggressive filtering, so
      inspect the input quality.</p>
+
+  <h4><code>umitools/</code> and <code>sortmerna/</code></h4>
+  <p>Only present when <code>--umi</code> or <code>--remove_rrna</code> was
+     used. <code>*.umi_extract.log</code> gives reads in, reads out and reads
+     dropped for a UMI that failed the pattern; <code>*.dedup.log</code> gives
+     the duplicate rate, and <code>*.dedup.bam</code> beside it is the BAM that
+     RSeQC, the coverage tracks, rMATS and featureCounts all read.
+     <code>*.sortmerna.log</code> gives the percentage of each library that
+     matched the rRNA reference and so never reached the aligner: under 1
+     percent is usual for a poly(A) library, a few percent for a successful
+     depletion kit, and 20 percent upward for total RNA with no depletion.</p>
+
+  <p>The extracted, deduplicated and rRNA-filtered FASTQ files are not
+     published. <code>fastp/</code> already holds a full set of trimmed reads,
+     and a second and third copy of every read file would roughly triple a
+     run's FASTQ storage for intermediates that are reproducible from it.</p>
+
+  <h4><code>dupradar/</code></h4>
+  <p>On by default for the genome aligners with a <code>--gtf</code>, absent
+     with <code>--skip_dupradar</code> and on the pseudo-aligners, which make no
+     BAM to measure. A single duplication percentage cannot tell a deeply
+     sequenced library from a failed prep, because a highly expressed gene
+     produces reads at the same coordinates honestly. dupRadar plots every
+     gene's duplication rate against its expression: duplication at the right of
+     that plot is expected, and duplication at the left is the PCR artefact
+     signature. That left-hand value is the fitted intercept, in
+     <code>*_dup_intercept.csv</code> and in the MultiQC general statistics
+     table as <code>dupInt</code>. It is the odds of a read being a duplicate at
+     1 read per kilobase, not a percentage: 0.05 is a rate of about 5%, and 1 is
+     a rate of one half. The folder also holds the three figures as
+     PNG and SVG, Picard's per-sample metrics and a <code>reproduce/</code>
+     subfolder.</p>
+
+  <div class="box warn">
+    <span class="t">Duplication is measured here and never acted on</span>
+    <p>Picard sets the duplicate flag only so dupRadar can count it. The marked
+       BAM is read by dupRadar and nothing else, every count downstream uses the
+       aligner's own alignments, and there is no option to drop duplicate reads.
+       Parekh et al. found that removing them computationally can worsen the
+       power and false discovery rate of differential expression, because most
+       positional duplicates in RNA-seq are natural over-sequencing rather than
+       PCR artefacts
+       (<a href="https://doi.org/10.1038/srep25533" target="_blank" rel="noopener">doi:10.1038/srep25533</a>).
+       There is no pass mark either: compare samples within a run rather than
+       against a threshold, and treat an outlier as a library to drop, re-prep
+       or re-sequence. The console prints the range and names the highest sample
+       at the end of every run that computed it.</p>
+  </div>
 
   <h4><code>star/</code> or <code>hisat2/</code></h4>
   <p>The key line in the STAR <code>Log.final.out</code> is <em>Uniquely mapped
@@ -2304,8 +2499,8 @@ OUTPUT_PREFIX &lt;- <span class="str">"repro_"</span></code></pre></div>
       <tr><td><a href="examples/human/README.md">examples/human/README.md</a></td><td>Human isoform-level example: --dtu, --diffsplice and --isoform_switch against a published splicing signature</td></tr>
       <tr><td><a href="rnaseq-flow_Example_Analysis.md">rnaseq-flow_Example_Analysis.md</a></td><td>End-to-end worked example on GSE151251 with an expected signature</td></tr>
       <tr><td><a href="rnaseq-flow_User_Guide.docx">rnaseq-flow_User_Guide.docx</a></td><td>The whole guide as a formatted Word document</td></tr>
-      <tr><td><a href="overview.html">overview.html</a></td><td>Interactive workflow diagram: DAG and metro-map views</td></tr>
-      <tr><td><a href="rnaseq-flow.html">rnaseq-flow.html</a></td><td>Slide-deck introduction with speaker notes</td></tr>
+      <tr><td><a href="overview.html">overview.html</a></td><td>Interactive workflow map: choose a route and flags, see which steps run and which are skipped, and copy the command line</td></tr>
+      <tr><td><a href="rnaseq-flow_slide_deck.html">rnaseq-flow_slide_deck.html</a></td><td>The November 2026 talk introducing the pipeline, with speaker notes</td></tr>
       <tr><td><a href="CITATIONS.md">CITATIONS.md</a> / <a href="CITATIONS.html">CITATIONS.html</a></td><td>Every tool with its publication, plus a methods-paragraph template</td></tr>
       <tr><td><a href="CHANGELOG.md">CHANGELOG.md</a></td><td>Release history</td></tr>
       <tr><td><a href="https://doi.org/10.5281/zenodo.21880328" target="_blank" rel="noopener">Zenodo bundle</a></td><td>Offline Singularity container bundle for TRE and air-gapped use. Resolves to the most recent bundle</td></tr>
@@ -2336,7 +2531,7 @@ OUTPUT_PREFIX &lt;- <span class="str">"repro_"</span></code></pre></div>
 </section>
 
     <footer class="page">
-      rnaseq-flow 1.9.1 &middot; released under the GNU General Public License v3.0 &middot;
+      rnaseq-flow 1.10.0 &middot; released under the GNU General Public License v3.0 &middot;
       <a href="https://github.com/nicholas-owen/rnaseq-flow" target="_blank" rel="noopener">github.com/nicholas-owen/rnaseq-flow</a>
     </footer>
 

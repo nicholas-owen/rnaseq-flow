@@ -1,541 +1,1136 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>rnaseq-flow: Pipeline Overview (DAG)</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rnaseq-flow: interactive workflow map</title>
 <style>
   :root {
-    --bg: #f4f6fb; --card: #ffffff; --ink: #1e293b; --muted: #64748b;
-    --line: #e2e8f0; --accent: #2e75b6; --accent-dark: #1f4e79;
+    /* Dark, the default. */
+    --bg: #0c1220;
+    --panel: #131c31;
+    --panel-alt: #18233a;
+    --border: #253452;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --wash-1: #162138;
+    --wash-2: #152542;
+    --wash-3: #1b203f;
+    --wash-4: #222136;
+    --wash-5: #142235;
+    --node-bg: #1e293b;
+    --node-text: #f8fafc;
+    --star: #f06595;
+    --hisat2: #339af0;
+    --kallisto: #9775fa;
+    --salmon: #ffa94d;
+    --counts: #22b8cf;
+    --qc: #20c997;
+    --splice: #da77f2;
+    --navy: #1f4e79;
   }
-  * { box-sizing: border-box; }
+  body.light {
+    /* Light, via the header toggle. */
+    --bg: #f3f6fb;
+    --panel: #ffffff;
+    --panel-alt: #f8fafc;
+    --border: #dce3ee;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --wash-1: #f1f5f9;
+    --wash-2: #eff6ff;
+    --wash-3: #f5f3ff;
+    --wash-4: #fffbeb;
+    --wash-5: #f1f5f9;
+    --node-bg: #ffffff;
+    --node-text: #0f172a;
+    --star: #c2255c;
+    --hisat2: #1c7ed6;
+    --kallisto: #7048e8;
+    --salmon: #f08c00;
+    --counts: #0b7285;
+    --qc: #0ca678;
+    --splice: #9c36b5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    line-height: 1.55;
+    font-family: -apple-system, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    display: flex; flex-direction: column; transition: background .2s, color .2s;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
-  .brand { margin: 0 0 20px; }
-  .brand svg { height: 58px; width: auto; display: block; }
-  header {
-    background: linear-gradient(135deg, var(--accent-dark), var(--accent));
-    color: #fff; border-radius: 16px; padding: 30px 34px; margin-bottom: 26px;
-    box-shadow: 0 6px 22px rgba(31,78,121,.22);
+  /* The bar itself is full bleed so its background and rule reach the window
+     edges, but its contents sit in the same centred 1920 column as .hero and
+     .shell. Without the inner wrapper the logo stays at the window edge while
+     the cards below centre, and the two drift apart on any viewport wider
+     than 1920. */
+  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 13px 0; }
+  .hdr-inner {
+    max-width: 1920px; width: 100%; margin: 0 auto; padding: 0 18px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
   }
-  header h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -.5px; }
-  header p { margin: 0; opacity: .92; font-size: 15px; max-width: 820px; }
+  header h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+  header p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .h-btns { display: flex; gap: 8px; align-items: center; }
+  .h-btn {
+    color: var(--text); text-decoration: none; font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 8px; background: var(--panel-alt);
+    border: 1px solid var(--border); cursor: pointer; transition: .15s;
+  }
+  .h-btn:hover { border-color: var(--accent); }
+
+  .shell {
+    flex: 1; display: grid; grid-template-columns: 300px 1fr 285px; gap: 14px;
+    padding: 14px 18px 22px; max-width: 1920px; width: 100%; margin: 0 auto; min-height: 0;
+  }
+  @media (max-width: 1320px) { .shell { grid-template-columns: 285px 1fr; } .right-pane { grid-column: span 2; } }
+  @media (max-width: 900px)  { .shell { grid-template-columns: 1fr; } .right-pane { grid-column: span 1; } }
+
   .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    padding: 22px 26px; margin-bottom: 22px; box-shadow: 0 1px 3px rgba(15,23,42,.05);
+    background: var(--panel); border: 1px solid var(--border); border-radius: 13px;
+    padding: 14px; display: flex; flex-direction: column; gap: 12px;
   }
-  .card h2 {
-    margin: 0 0 4px; font-size: 19px; color: var(--accent-dark);
-    border-bottom: 2px solid var(--accent); padding-bottom: 8px;
+  .sec-h {
+    font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.75px;
+    color: var(--accent); margin-bottom: 6px;
   }
-  .card .sub { color: var(--muted); font-size: 13.5px; margin: 6px 0 14px; }
-  .mermaid { text-align: center; overflow-x: auto; }
-  .mermaid svg { max-width: 100%; height: auto; }
-  .metro { text-align: center; overflow-x: auto; }
-  .metro svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
-  .legend { display: flex; flex-wrap: wrap; gap: 10px 18px; }
-  .legend .item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .swatch { width: 26px; height: 16px; border-radius: 4px; border: 1.5px solid; flex: none; }
-  .s-input  { background:#e2e8f0; border-color:#94a3b8; }
-  .s-qc     { background:#dbeafe; border-color:#3b82f6; }
-  .s-align  { background:#e0e7ff; border-color:#6366f1; }
-  .s-post   { background:#ccfbf1; border-color:#14b8a6; }
-  .s-quant  { background:#cffafe; border-color:#06b6d4; }
-  .s-de     { background:#fef3c7; border-color:#f59e0b; }
-  .s-adv    { background:#f3e8ff; border-color:#a855f7; }
-  .s-enrich { background:#dcfce7; border-color:#22c55e; }
-  .s-report { background:#ffe4e6; border-color:#f43f5e; }
-  .edgekey { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
-  .edgekey b { color: var(--ink); }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 6px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-  th { background: #f1f5f9; color: var(--accent-dark); }
-  code { background:#f1f5f9; padding:1px 6px; border-radius:4px; font-size:12.5px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
-  @media (max-width: 760px){ .grid2 { grid-template-columns: 1fr; } }
-  footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top: 8px; }
+
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pbtn {
+    background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+    font-size: 11px; font-weight: 700; padding: 6px 8px; border-radius: 8px;
+    cursor: pointer; text-align: left; transition: .15s;
+  }
+  .pbtn:hover { border-color: var(--accent); }
+
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .sbtn {
+    background: var(--panel-alt); border: 1.5px solid var(--border); color: var(--text);
+    font-size: 11.5px; font-weight: 700; padding: 6px 7px; border-radius: 8px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; transition: .15s;
+  }
+  .sbtn .d { width: 8px; height: 8px; border-radius: 50%; }
+  .sbtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sbtn.active[data-al="star"] { background: var(--star); border-color: var(--star); color: #fff; }
+  .sbtn.active[data-al="hisat2"] { background: var(--hisat2); border-color: var(--hisat2); color: #fff; }
+  .sbtn.active[data-al="kallisto"] { background: var(--kallisto); border-color: var(--kallisto); color: #fff; }
+  .sbtn.active[data-al="salmon"] { background: var(--salmon); border-color: var(--salmon); color: #fff; }
+
+  .sw-list { display: flex; flex-direction: column; gap: 5px; }
+  .sw {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 9px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border);
+    cursor: pointer; font-size: 11.5px; transition: .12s;
+  }
+  .sw:hover { border-color: var(--accent); }
+  .sw code { font-family: Consolas, monospace; font-weight: 700; color: var(--text); }
+  .sw small { display: block; font-size: 10px; color: var(--muted); }
+  .sw input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+  .center-pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .cli-bar {
+    background: #090e1a; border: 1px solid #253452; border-radius: 10px; padding: 10px 14px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .cli-code {
+    font-family: Consolas, Menlo, monospace; font-size: 11.8px; color: #7dd3fc;
+    white-space: pre-wrap; word-break: break-word; line-height: 1.55; flex: 1;
+  }
+  .copy-btn {
+    background: #1e293b; border: 1px solid #475569; color: #f8fafc; font-size: 11px; font-weight: 700;
+    padding: 5px 10px; border-radius: 6px; cursor: pointer; flex-shrink: 0;
+  }
+  .copy-btn:hover { background: #334155; }
+
+  .prof-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 2px 2px 0;
+  }
+  .prof-left {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  }
+  .prof-lbl {
+    font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px;
+    color: var(--muted); margin-right: 2px;
+  }
+  .ppill {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    font-family: Consolas, Menlo, monospace; font-size: 11px; font-weight: 700;
+    padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: .15s;
+  }
+  .ppill:hover { border-color: var(--accent); color: var(--text); }
+  .ppill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ppill.mod.active { background: #0f766e; border-color: #14b8a6; color: #fff; }
+  .psep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
+
+  .stats-row { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11.5px; }
+  .stat {
+    background: var(--panel); border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px;
+    color: var(--muted);
+  }
+  .stat strong { color: var(--accent); }
+
+  .notices { display: flex; flex-direction: column; gap: 5px; }
+  .n-item { border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 500; }
+  .n-ok   { background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.4); color: #10b981; }
+  .n-warn { background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.45); color: #f59e0b; }
+  .n-err  { background: rgba(239,68,68,0.15);  border: 1px solid rgba(239,68,68,0.5);  color: #ef4444; }
+  body.light .n-ok   { color: #065f46; }
+  body.light .n-warn { color: #92400e; }
+  body.light .n-err  { color: #991b1b; }
+
+  /* Sections below the studio: the two helper workflows, which the studio does
+     not model, and the gate summary. They scroll under the app layout. */
+  .brand { height: 40px; width: auto; display: block; }
+
+  .hero { max-width: 1920px; width: 100%; margin: 0 auto; padding: 14px 18px 0; }
+  .hero-card {
+    background: linear-gradient(135deg, #1f4e79, #2e75b6);
+    color: #ffffff; border-radius: 13px; padding: 18px 24px;
+  }
+  .hero-card h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.2px; margin-bottom: 7px; }
+  .hero-card p { font-size: 12.8px; line-height: 1.65; opacity: 0.94; }
+  .hero-card code {
+    font-family: Consolas, Menlo, monospace; font-size: 12px;
+    background: rgba(255,255,255,0.16); padding: 1px 5px; border-radius: 4px;
+  }
+
+  #helpers { display: flex; flex-direction: column; gap: 14px; }
+
+  .extras {
+    max-width: 1920px; width: 100%; margin: 0 auto;
+    padding: 0 18px 26px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .extras .sub { font-size: 12px; color: var(--muted); margin: -4px 0 2px; }
+  .extras table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .extras th, .extras td {
+    text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .extras th { color: var(--accent); font-weight: 700; font-size: 11px;
+               text-transform: uppercase; letter-spacing: 0.6px; }
+  .extras tr:last-child td { border-bottom: none; }
+  /* The first column holds flag names, which must not wrap mid-flag. */
+  .extras td:first-child { white-space: nowrap; width: 1%; padding-right: 22px; }
+  .extras code { font-family: Consolas, Menlo, monospace; color: var(--text); }
+  .extras footer {
+    text-align: center; font-size: 11.5px; color: var(--muted); padding: 6px 0 0;
+  }
+
+  .svg-card { padding: 10px; flex: 1; }
+  svg#hyb { width: 100%; height: auto; display: block; user-select: none; }
+  .edge { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity .24s ease; }
+  .edge.flow { stroke-dasharray: 11 7; animation: dash 1.15s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -36; } }
+  .node { cursor: pointer; transition: opacity .24s ease; }
+  .node:hover rect { filter: drop-shadow(0 0 8px rgba(56,189,248,0.42)); }
+  .dim { opacity: 0.11 !important; }
+  .hi { filter: drop-shadow(0 0 10px rgba(56,189,248,0.65)); }
+
+  .insp-box {
+    background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; font-size: 12px;
+  }
+  .insp-title { font-size: 14.5px; font-weight: 800; color: var(--text); }
+  .insp-mod { font-family: Consolas, monospace; font-size: 11px; color: var(--accent); margin-top: 2px; }
+  .insp-desc { color: var(--muted); margin-top: 6px; line-height: 1.45; }
+
+  .out-list {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  }
+  .out-item {
+    padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-alt);
+    cursor: pointer; transition: .15s; min-width: 0;
+  }
+  .out-item:hover { border-color: var(--accent); }
+  .out-item.sel { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
+  .out-item.off { opacity: 0.28; }
+  .out-path {
+    font-family: Consolas, monospace; font-size: 10.5px; font-weight: 700; color: var(--accent);
+    display: flex; align-items: center; gap: 5px;
+  }
+  /* The name ellipses, the icon never does: flex:none keeps the folder at full
+     size however long the path is. diffsplice_output/ already truncates here. */
+  .out-path > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .out-ico { width: 12px; height: 10.5px; flex: none; }
+  .out-desc {
+    font-size: 9.8px; color: var(--muted); margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
 
-  <div class="brand">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 128" role="img" aria-label="rnaseq-flow">
-      <line x1="32" y1="36" x2="120" y2="36" stroke="#c2255c" stroke-width="9.5" stroke-linecap="round"/>
-      <line x1="32" y1="55" x2="150" y2="55" stroke="#1c7ed6" stroke-width="9.5" stroke-linecap="round"/>
-      <line x1="32" y1="74" x2="104" y2="74" stroke="#7048e8" stroke-width="9.5" stroke-linecap="round"/>
-      <line x1="32" y1="93" x2="134" y2="93" stroke="#f08c00" stroke-width="9.5" stroke-linecap="round"/>
-      <circle cx="150" cy="55" r="7.6" fill="#ffffff" stroke="#1c7ed6" stroke-width="3.6"/>
-      <circle cx="134" cy="93" r="7.6" fill="#ffffff" stroke="#f08c00" stroke-width="3.6"/>
-      <text x="184" y="74" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="56" font-weight="800">
-        <tspan fill="#1f4e79">rnaseq</tspan><tspan fill="#2e75b6">-flow</tspan>
-      </text>
-      <text x="187" y="103" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="600" letter-spacing="3" fill="#64748b">BULK RNA-SEQ PIPELINE</text>
+<header>
+ <div class="hdr-inner">
+  <div>
+    <!-- viewBox trimmed to x=27 rather than 0: the leftmost stroke starts at
+         x=32 with a 9.5 round cap, so its visible edge is 27.25. Leaving the
+         original 0 put 10px of empty SVG before the logo and left it short of
+         the cards below. -->
+    <svg class="brand" viewBox="27 0 573 128" role="img" aria-label="rnaseq-flow">
+      <line x1="32" y1="36" x2="120" y2="36" stroke="var(--star)" stroke-width="9.5" stroke-linecap="round"/>
+      <line x1="32" y1="55" x2="150" y2="55" stroke="var(--hisat2)" stroke-width="9.5" stroke-linecap="round"/>
+      <line x1="32" y1="74" x2="104" y2="74" stroke="var(--kallisto)" stroke-width="9.5" stroke-linecap="round"/>
+      <line x1="32" y1="93" x2="134" y2="93" stroke="var(--salmon)" stroke-width="9.5" stroke-linecap="round"/>
+      <circle cx="150" cy="55" r="7.6" fill="var(--panel)" stroke="var(--hisat2)" stroke-width="3.6"/>
+      <circle cx="134" cy="93" r="7.6" fill="var(--panel)" stroke="var(--salmon)" stroke-width="3.6"/>
+      <text x="184" y="74" font-size="56" font-weight="800" fill="var(--text)">rnaseq<tspan fill="var(--accent)">-flow</tspan></text>
+      <text x="187" y="103" font-size="14.5" font-weight="600" letter-spacing="3" fill="var(--muted)">BULK RNA-SEQ PIPELINE</text>
     </svg>
   </div>
-
-  <header>
-    <h1>rnaseq-flow: Pipeline Overview</h1>
-    <p>Directed acyclic graph of the modular bulk RNA-seq pipeline. Boxes are
-       Nextflow processes; rounded stores are data inputs/references. Solid
-       arrows are required data flow; dashed arrows are optional inputs or
-       stages that run only when the relevant flag is set.</p>
-  </header>
-
-  <div class="card">
-    <h2>Legend</h2>
-    <div class="sub">Nodes are coloured by pipeline stage.</div>
-    <div class="legend">
-      <div class="item"><span class="swatch s-input"></span>Input / reference</div>
-      <div class="item"><span class="swatch s-qc"></span>Read QC &amp; trimming</div>
-      <div class="item"><span class="swatch s-align"></span>Alignment / quantification</div>
-      <div class="item"><span class="swatch s-post"></span>Post-alignment QC</div>
-      <div class="item"><span class="swatch s-quant"></span>Gene quantification</div>
-      <div class="item"><span class="swatch s-de"></span>Differential expression</div>
-      <div class="item"><span class="swatch s-adv"></span>Advanced analysis</div>
-      <div class="item"><span class="swatch s-enrich"></span>Functional enrichment</div>
-      <div class="item"><span class="swatch s-report"></span>Reporting</div>
-    </div>
-    <div class="edgekey">
-      <b>&rarr; solid</b> = required data flow &nbsp;&bull;&nbsp;
-      <b>&#8231;&#8231;&rarr; dashed</b> = optional input / stage gated by a flag
-      (<code>--ctat_lib</code>, <code>--gmt</code>, <code>--isoform_switch</code>, <code>--dtu</code>, <code>--diffsplice</code>) or by <code>--stop_at</code>.
-    </div>
+  <div class="h-btns">
+    <button class="h-btn" onclick="toggleTheme()">Dark / light</button>
   </div>
+ </div>
+</header>
 
-  <div class="card">
-    <h2>Main analysis workflow: RNASEQ</h2>
-    <div class="sub">Entry point: <code>nextflow run main.nf --input samplesheet.csv</code>.
-       Exactly one aligner runs per invocation (chosen with <code>--aligner</code>).</div>
-    <pre class="mermaid">
-flowchart TD
-    SS[("samplesheet.csv<br/>reads + conditions")]:::input
-    GTF[("GTF annotation")]:::input
-    IDX[("aligner index")]:::input
-    TX[("transcript FASTA")]:::input
-    GMT[("GMT gene sets")]:::input
-    CTAT[("CTAT library")]:::input
-    COUNTS[("count matrix<br/>--counts")]:::input
-
-    FASTQC["FastQC<br/><small>raw-read QC</small>"]:::qc
-    FASTP["fastp<br/><small>trim + filter</small>"]:::qc
-
-    STAR["STAR_ALIGN<br/><small>genome aligner</small>"]:::align
-    HISAT["HISAT2_ALIGN<br/><small>genome aligner</small>"]:::align
-    SALMON["SALMON_QUANT<br/><small>pseudo-aligner</small>"]:::align
-    KALLISTO["KALLISTO_QUANT<br/><small>pseudo-aligner</small>"]:::align
-
-    SAMIDX["SAMTOOLS_INDEX"]:::post
-    GTF2BED["GTF2BED"]:::post
-    RSEQC["RSeQC<br/><small>alignment QC</small>"]:::post
-    BIGWIG["BAM_TO_BIGWIG<br/><small>coverage tracks</small>"]:::post
-    FC["featureCounts<br/><small>gene counts</small>"]:::quant
-    FCEXON["featureCounts -f<br/><small>per-exon counts</small>"]:::quant
-    TXI["tximport<br/><small>transcript to gene</small>"]:::quant
-    GENEINFO["GTF2GENEINFO<br/><small>gene symbols</small>"]:::quant
-
-    DESEQ["DESeq2"]:::de
-    EDGER["edgeR"]:::de
-
-    STARF["STAR-Fusion"]:::adv
-    RMATS["rMATS<br/><small>splicing</small>"]:::adv
-    ISO["IsoformSwitchAnalyzeR"]:::adv
-    DTU["DEXSeq DTU<br/><small>transcript usage</small>"]:::adv
-    DIFFSPLICE["edgeR diffSplice<br/><small>diffSpliceDGE</small>"]:::adv
-
-    GSEA["GSEA / fgsea"]:::enrich
-    GPROF["gProfiler"]:::enrich
-
-    MQC["MultiQC"]:::report
-    QUARTO["Quarto analysis report<br/><small>run overview + QC + DE + splicing + enrichment</small>"]:::report
-
-    SS --> FASTQC
-    SS --> FASTP
-    FASTP -->|trimmed reads| STAR
-    FASTP -->|trimmed reads| HISAT
-    FASTP -->|trimmed reads| SALMON
-    FASTP -->|trimmed reads| KALLISTO
-    IDX -.-> STAR
-    IDX -.-> HISAT
-    IDX -.-> SALMON
-    IDX -.-> KALLISTO
-    GTF --> STAR
-
-    STAR -->|BAM| SAMIDX
-    HISAT -->|BAM| SAMIDX
-    STAR -->|BAM| FC
-    HISAT -->|BAM| FC
-    GTF --> FC
-    SAMIDX -->|bam + bai| RSEQC
-    SAMIDX -->|bam + bai| BIGWIG
-    SAMIDX -->|bam + bai| RMATS
-    GTF --> GTF2BED
-    GTF2BED -->|BED12| RSEQC
-    GTF --> RMATS
-
-    STAR -.->|chimeric junction| STARF
-    CTAT -.-> STARF
-    SALMON -.->|quant.sf| ISO
-    TX -.-> ISO
-    GTF -.-> ISO
-
-    SALMON -.->|quant.sf| DTU
-    KALLISTO -.->|abundance| DTU
-    GTF -.-> DTU
-
-    STAR -.->|BAM| FCEXON
-    HISAT -.->|BAM| FCEXON
-    GTF -.-> FCEXON
-    FCEXON -.->|exon counts| DIFFSPLICE
-    SALMON -.->|quant.sf| DIFFSPLICE
-    KALLISTO -.->|abundance| DIFFSPLICE
-    GTF -.-> DIFFSPLICE
-
-    SALMON -->|quant.sf| TXI
-    KALLISTO -->|abundance| TXI
-    GTF --> TXI
-
-    GTF --> GENEINFO
-    GENEINFO -->|gene symbols| DESEQ
-    GENEINFO -->|gene symbols| EDGER
-
-    FC -->|gene count matrix| DESEQ
-    FC -->|gene count matrix| EDGER
-    TXI -->|gene count matrix| DESEQ
-    TXI -->|gene count matrix| EDGER
-    COUNTS -.->|skips QC + alignment| DESEQ
-    COUNTS -.->|skips QC + alignment| EDGER
-    DESEQ -->|ranked / DE genes| GSEA
-    DESEQ -->|DE genes| GPROF
-    GMT -.-> GSEA
-
-    FASTQC --> MQC
-    FASTP --> MQC
-    STAR --> MQC
-    HISAT --> MQC
-    RSEQC --> MQC
-    FC --> MQC
-    STARF -.-> MQC
-    MQC -->|multiqc_data| QUARTO
-    DESEQ -->|results| QUARTO
-    EDGER -->|results| QUARTO
-    GSEA -.->|results| QUARTO
-    GPROF -.->|results| QUARTO
-    RMATS -.->|results| QUARTO
-
-    classDef input  fill:#e2e8f0,stroke:#94a3b8,color:#1e293b;
-    classDef qc     fill:#dbeafe,stroke:#3b82f6,color:#1e3a8a;
-    classDef align  fill:#e0e7ff,stroke:#6366f1,color:#312e81;
-    classDef post   fill:#ccfbf1,stroke:#14b8a6,color:#134e4a;
-    classDef quant  fill:#cffafe,stroke:#06b6d4,color:#164e63;
-    classDef de     fill:#fef3c7,stroke:#f59e0b,color:#78350f;
-    classDef adv    fill:#f3e8ff,stroke:#a855f7,color:#581c87;
-    classDef enrich fill:#dcfce7,stroke:#22c55e,color:#14532d;
-    classDef report fill:#ffe4e6,stroke:#f43f5e,color:#881337;
-    </pre>
+<section class="hero">
+  <div class="hero-card">
+    <h1>Pipeline overview</h1>
+    <p>Every station in the bulk RNA-seq pipeline and every route through it. Choose an entry point, an
+       aligner, a stop depth and the flags you mean to use: the map lights the steps that will run, dims
+       the rest, and the command line above it is the one that produces exactly that. Boxes are Nextflow
+       processes, fine dotted lines carry QC logs to MultiQC, and the four shaded bands are the
+       <code>--stop_at</code> depths, so the depth you pick reads as a vertical cut across the diagram.</p>
   </div>
+</section>
 
-  <div class="card">
-    <h2>Workflow map: metro / underground style</h2>
-    <div class="sub">The same RNASEQ workflow drawn as an nf-core-style transit map.
-       Each coloured line is one aligner route; white pills are interchange steps
-       shared by routes; rings are single-route stops. DESeq2 and edgeR are two
-       parallel DE routes off the gene counts: both run, and only the
-       DESeq2 route carries on to GSEA and gProfiler.</div>
-    <div class="metro">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1960 1070" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<rect width="1960" height="1070" fill="#fbfcfe"/>
-<text x="70.0" y="56.0" font-size="34" font-weight="800" text-anchor="start" fill="#1f4e79" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="70.0" dy="0">rnaseq-flow</tspan>
-</text>
-<text x="70.0" y="82.0" font-size="16" font-weight="500" text-anchor="start" fill="#868e96" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="70.0" dy="0">Bulk RNA-seq pipeline: workflow map</tspan>
-</text>
-<text x="300.0" y="104.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b4bbc6" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="300.0" dy="0">INPUT  &amp;  READ QC</tspan>
-</text>
-<text x="905.0" y="104.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b4bbc6" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="905.0" dy="0">ALIGNMENT  /  QUANTIFICATION</tspan>
-</text>
-<text x="1500.0" y="104.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b4bbc6" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1500.0" dy="0">DIFFERENTIAL EXPRESSION</tspan>
-</text>
-<text x="1780.0" y="104.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b4bbc6" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1780.0" dy="0">ENRICHMENT</tspan>
-</text>
-<line x1="520" y1="116" x2="520" y2="1014" stroke="#eceef3" stroke-width="2"/>
-<line x1="1290" y1="116" x2="1290" y2="1014" stroke="#eceef3" stroke-width="2"/>
-<line x1="1640" y1="116" x2="1640" y2="1014" stroke="#eceef3" stroke-width="2"/>
-<path d="M 120.0 502.0 L 464.0 502.0 Q 480.0 502.0 491.3 490.7 L 670.7 311.3 Q 682.0 300.0 698.0 300.0 L 1074.0 300.0 Q 1090.0 300.0 1101.3 311.3 L 1230.7 440.7 Q 1242.0 452.0 1258.0 452.0 L 1900.0 452.0" fill="none" stroke="#c2255c" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 120.0 514.0 L 464.0 514.0 Q 480.0 514.0 491.3 502.7 L 646.7 347.3 Q 658.0 336.0 674.0 336.0 L 1074.0 336.0 Q 1090.0 336.0 1101.3 347.3 L 1206.7 452.7 Q 1218.0 464.0 1234.0 464.0 L 1900.0 464.0" fill="none" stroke="#1c7ed6" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 120.0 526.0 L 464.0 526.0 Q 480.0 526.0 491.3 537.3 L 646.7 692.7 Q 658.0 704.0 674.0 704.0 L 1074.0 704.0 Q 1090.0 704.0 1101.3 692.7 L 1306.7 487.3 Q 1318.0 476.0 1334.0 476.0 L 1900.0 476.0" fill="none" stroke="#7048e8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 120.0 538.0 L 464.0 538.0 Q 480.0 538.0 491.3 549.3 L 670.7 728.7 Q 682.0 740.0 698.0 740.0 L 1074.0 740.0 Q 1090.0 740.0 1101.3 728.7 L 1330.7 499.3 Q 1342.0 488.0 1358.0 488.0 L 1900.0 488.0" fill="none" stroke="#f08c00" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1380.0 452.0 L 1508.7 580.7 Q 1520.0 592.0 1536.0 592.0 L 1640.0 592.0" fill="none" stroke="#c2255c" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1380.0 464.0 L 1508.7 592.7 Q 1520.0 604.0 1536.0 604.0 L 1640.0 604.0" fill="none" stroke="#1c7ed6" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1380.0 476.0 L 1508.7 604.7 Q 1520.0 616.0 1536.0 616.0 L 1640.0 616.0" fill="none" stroke="#7048e8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1380.0 488.0 L 1508.7 616.7 Q 1520.0 628.0 1536.0 628.0 L 1640.0 628.0" fill="none" stroke="#f08c00" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 800.0 300.0 L 950.0 150.0" fill="none" stroke="#c2255c" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 900.0 285.0 L 939.6 246.2 Q 951.0 235.0 967.0 235.0 L 1620.0 235.0" fill="none" stroke="#0ca678" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 820.0 740.0 L 914.0 834.0" fill="none" stroke="#f08c00" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1000.0 704.0 L 1000.0 848.0 Q 1000.0 864.0 1016.0 864.0 L 1300.0 864.0" fill="none" stroke="#7048e8" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1016.0 740.0 L 1016.0 864.0 Q 1016.0 880.0 1032.0 880.0 L 1300.0 880.0" fill="none" stroke="#f08c00" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 250.0 968.0 L 1560.0 968.0" fill="none" stroke="#495057" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M 1405.0 411.5 L 1405.0 428.0 Q 1405.0 440.0 1417.0 440.0 L 1455.0 440.0" fill="none" stroke="#0b7285" stroke-width="7" stroke-dasharray="10 8" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="300" cy="968" r="5.5" fill="#ffffff" stroke="#495057" stroke-width="3"/>
-<circle cx="440" cy="968" r="5.5" fill="#ffffff" stroke="#495057" stroke-width="3"/>
-<circle cx="720" cy="968" r="5.5" fill="#ffffff" stroke="#495057" stroke-width="3"/>
-<circle cx="900" cy="968" r="5.5" fill="#ffffff" stroke="#495057" stroke-width="3"/>
-<circle cx="1090" cy="968" r="5.5" fill="#ffffff" stroke="#495057" stroke-width="3"/>
-<rect x="105" y="487" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="120.0" y="576.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="120.0" dy="0">FASTQ</tspan>
-<tspan x="120.0" dy="17">raw reads</tspan>
-</text>
-<rect x="285" y="487" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="300.0" y="576.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="300.0" dy="0">FastQC</tspan>
-</text>
-<rect x="425" y="487" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="440.0" y="576.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="440.0" dy="0">fastp</tspan>
-<tspan x="440.0" dy="17">trim + filter</tspan>
-</text>
-<rect x="885" y="285" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="900.0" y="374.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="900.0" dy="0">SAMtools</tspan>
-<tspan x="900.0" dy="17">index</tspan>
-</text>
-<rect x="1075" y="285" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1090.0" y="374.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1090.0" dy="0">featureCounts</tspan>
-</text>
-<rect x="1075" y="689" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1090.0" y="778.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1090.0" dy="0">tximport</tspan>
-<tspan x="1090.0" dy="17">transcript → gene</tspan>
-</text>
-<rect x="1455" y="437" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1470.0" y="427.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1470.0" dy="0">DESeq2</tspan>
-</text>
-<rect x="1685" y="437" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1700.0" y="427.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1700.0" dy="0">GSEA</tspan>
-</text>
-<rect x="1845" y="437" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1860.0" y="526.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1860.0" dy="0">gProfiler</tspan>
-</text>
-<rect x="1585" y="577" width="30" height="66" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1600.0" y="666.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1600.0" dy="0">edgeR</tspan>
-</text>
-<circle cx="720" cy="300" r="9.5" fill="#ffffff" stroke="#c2255c" stroke-width="4.2"/>
-<text x="720.0" y="275.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="720.0" dy="0">STAR</tspan>
-</text>
-<circle cx="720" cy="336" r="9.5" fill="#ffffff" stroke="#1c7ed6" stroke-width="4.2"/>
-<text x="720.0" y="374.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="720.0" dy="0">HISAT2</tspan>
-</text>
-<circle cx="720" cy="704" r="9.5" fill="#ffffff" stroke="#7048e8" stroke-width="4.2"/>
-<text x="720.0" y="679.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="720.0" dy="0">Kallisto</tspan>
-</text>
-<circle cx="720" cy="740" r="9.5" fill="#ffffff" stroke="#f08c00" stroke-width="4.2"/>
-<text x="720.0" y="778.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="720.0" dy="0">Salmon</tspan>
-</text>
-<circle cx="950" cy="150" r="9.5" fill="#ffffff" stroke="#c2255c" stroke-width="4.2"/>
-<text x="972.0" y="155.0" font-size="15" font-weight="600" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="972.0" dy="0">STAR-Fusion</tspan>
-</text>
-<circle cx="1080" cy="235" r="9.5" fill="#ffffff" stroke="#0ca678" stroke-width="4.2"/>
-<text x="1080.0" y="210.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1080.0" dy="0">RSeQC</tspan>
-</text>
-<circle cx="1240" cy="235" r="9.5" fill="#ffffff" stroke="#0ca678" stroke-width="4.2"/>
-<text x="1240.0" y="210.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1240.0" dy="0">bigWig coverage</tspan>
-</text>
-<circle cx="1400" cy="235" r="9.5" fill="#ffffff" stroke="#0ca678" stroke-width="4.2"/>
-<text x="1400.0" y="210.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1400.0" dy="0">rMATS  (splicing)</tspan>
-</text>
-<circle cx="1560" cy="235" r="9.5" fill="#ffffff" stroke="#0ca678" stroke-width="4.2"/>
-<text x="1560.0" y="193.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1560.0" dy="0">edgeR diffSplice</tspan>
-<tspan x="1560.0" dy="17">(exon usage)</tspan>
-</text>
-<circle cx="914" cy="834" r="9.5" fill="#ffffff" stroke="#f08c00" stroke-width="4.2"/>
-<text x="914.0" y="872.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="914.0" dy="0">IsoformSwitchAnalyzeR</tspan>
-</text>
-<rect x="1135" y="849" width="30" height="46" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1150.0" y="918.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1150.0" dy="0">DEXSeq DTU</tspan>
-<tspan x="1150.0" dy="17">diff. transcript usage</tspan>
-</text>
-<rect x="1285" y="849" width="30" height="46" rx="15" fill="#ffffff" stroke="#212529" stroke-width="3.4"/>
-<text x="1300.0" y="822.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1300.0" dy="0">edgeR diffSplice</tspan>
-<tspan x="1300.0" dy="17">(transcript usage)</tspan>
-</text>
-<circle cx="1340" cy="968" r="9.5" fill="#ffffff" stroke="#495057" stroke-width="4.2"/>
-<text x="1340.0" y="943.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1340.0" dy="0">MultiQC</tspan>
-</text>
-<circle cx="1500" cy="968" r="9.5" fill="#ffffff" stroke="#495057" stroke-width="4.2"/>
-<text x="1500.0" y="943.0" font-size="15" font-weight="600" text-anchor="middle" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1500.0" dy="0">Quarto report</tspan>
-</text>
-<text x="250.0" y="1014.0" font-size="13" font-weight="500" text-anchor="start" fill="#868e96" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="250.0" dy="0">Reporting line: MultiQC aggregates QC logs from FastQC, fastp, alignment, RSeQC and featureCounts; Quarto renders the final HTML report.</tspan>
-</text>
-<text x="1600.0" y="696.0" font-size="12.5" font-weight="500" text-anchor="middle" fill="#868e96" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1600.0" dy="0">DESeq2 and edgeR both run on the same gene counts as independent</tspan>
-</text>
-<text x="1600.0" y="713.0" font-size="12.5" font-weight="500" text-anchor="middle" fill="#868e96" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1600.0" dy="0">callers: only the DESeq2 route continues to GSEA / gProfiler.</tspan>
-</text>
-<rect x="92" y="150" width="372" height="322" rx="14" fill="#ffffff" stroke="#dde2ea" stroke-width="2"/>
-<text x="114.0" y="184.0" font-size="18" font-weight="800" text-anchor="start" fill="#1f4e79" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="114.0" dy="0">Legend</tspan>
-</text>
-<line x1="116" y1="214" x2="162" y2="214" stroke="#c2255c" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="219.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">STAR route (genome aligner)</tspan>
-</text>
-<line x1="116" y1="244" x2="162" y2="244" stroke="#1c7ed6" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="249.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">HISAT2 route (genome aligner)</tspan>
-</text>
-<line x1="116" y1="274" x2="162" y2="274" stroke="#7048e8" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="279.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">Kallisto route (pseudo-aligner)</tspan>
-</text>
-<line x1="116" y1="304" x2="162" y2="304" stroke="#f08c00" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="309.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">Salmon route (pseudo-aligner)</tspan>
-</text>
-<line x1="116" y1="334" x2="162" y2="334" stroke="#0ca678" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="339.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">QC &amp; splicing branch</tspan>
-</text>
-<line x1="116" y1="364" x2="162" y2="364" stroke="#495057" stroke-width="8" stroke-linecap="round"/>
-<text x="176.0" y="369.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">MultiQC reporting line</tspan>
-</text>
-<rect x="126" y="389" width="26" height="26" rx="13" fill="#ffffff" stroke="#212529" stroke-width="3.2"/>
-<text x="176.0" y="407.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">Interchange: step shared by routes</tspan>
-</text>
-<circle cx="139" cy="435" r="9.5" fill="#ffffff" stroke="#868e96" stroke-width="4.2"/>
-<text x="176.0" y="440.0" font-size="14" font-weight="500" text-anchor="start" fill="#212529" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="176.0" dy="0">Stop: single-route step</tspan>
-</text>
-<text x="114.0" y="454.0" font-size="12" font-weight="500" text-anchor="start" fill="#868e96" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="114.0" dy="0">One aligner runs per execution. Reference download</tspan>
-<tspan x="114.0" dy="15">and index building are separate helper workflows.</tspan>
-</text>
-<circle cx="1405" cy="402" r="9.5" fill="#ffffff" stroke="#0b7285" stroke-width="4.2"/>
-<text x="1405.0" y="386.0" font-size="13" font-weight="700" text-anchor="middle" fill="#0b7285" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
-<tspan x="1405.0" dy="0">Count matrix (--counts)</tspan>
-</text>
-</svg>
-    </div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h2>Helper workflow: reference download</h2>
-      <div class="sub">Entry point: <code>--download_refs</code></div>
-      <pre class="mermaid">
-flowchart TD
-    SP[("--download_species")]:::input --> DR["DOWNLOAD_REFS"]:::align
-    DR --> FA[("genome FASTA")]:::report
-    DR --> GT[("GTF annotation")]:::report
-    ORG[("--organism")]:::input -.-> DG["DOWNLOAD_GMT"]:::align
-    DG -.-> GM[("GMT gene sets")]:::report
-
-    classDef input  fill:#e2e8f0,stroke:#94a3b8,color:#1e293b;
-    classDef align  fill:#e0e7ff,stroke:#6366f1,color:#312e81;
-    classDef report fill:#ffe4e6,stroke:#f43f5e,color:#881337;
-      </pre>
+<div class="shell">
+  <!-- LEFT CONTROLS -->
+  <aside class="card">
+    <div>
+      <div class="sec-h">Quick Presets</div>
+      <div class="presets">
+        <button class="pbtn" onclick="applyPreset('star_full')">★ STAR Full + GSEA</button>
+        <button class="pbtn" onclick="applyPreset('hisat_umi')">🧬 HISAT2 + UMI + Splice</button>
+        <button class="pbtn" onclick="applyPreset('salmon_iso')">🟠 Salmon Full Isoform</button>
+        <button class="pbtn" onclick="applyPreset('counts')">📊 --counts Express</button>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>Helper workflow: index building</h2>
-      <div class="sub">Entry point: <code>--build_indices</code> (one aligner or <code>all</code>)</div>
-      <pre class="mermaid">
-flowchart TD
-    GF[("genome FASTA")]:::input
-    GT[("GTF")]:::input
-    TF[("transcript FASTA")]:::input
-
-    GF --> SGG["STAR_GENOME_GENERATE"]:::align
-    GT --> SGG
-    SGG --> SI[("star_index")]:::report
-
-    GF --> HB["HISAT2_BUILD"]:::align
-    GT -.-> HB
-    HB --> HI[("hisat2_index")]:::report
-
-    TF --> SLI["SALMON_INDEX"]:::align
-    GF --> SLI
-    SLI --> SLO[("salmon_index")]:::report
-
-    TF --> KIX["KALLISTO_INDEX"]:::align
-    KIX --> KO[("kallisto_index")]:::report
-
-    classDef input  fill:#e2e8f0,stroke:#94a3b8,color:#1e293b;
-    classDef align  fill:#e0e7ff,stroke:#6366f1,color:#312e81;
-    classDef report fill:#ffe4e6,stroke:#f43f5e,color:#881337;
-      </pre>
+    <div>
+      <div class="sec-h">1 · Entry Mode</div>
+      <div class="seg">
+        <button class="sbtn active" data-entry="csv">CSV Sheet</button>
+        <button class="sbtn" data-entry="glob">FASTQ Glob</button>
+        <button class="sbtn" data-entry="counts" style="grid-column:span 2">--counts (Count Matrix)</button>
+      </div>
     </div>
-  </div>
 
-  <div class="card">
-    <h2>Conditional execution</h2>
-    <div class="sub">Which nodes run depends on the aligner, optional flags and the
-       <code>--stop_at</code> staging parameter.</div>
-    <table>
-      <tr><th>Gate</th><th>Effect on the graph</th></tr>
-      <tr><td><code>--aligner</code></td><td>One of STAR / HISAT2 / Salmon / Kallisto runs. DESeq2 + edgeR + enrichment run for <b>every</b> aligner: STAR/HISAT2 feed them via featureCounts, Salmon/Kallisto via <b>tximport</b> (needs <code>--gtf</code>). rMATS and BigWig are STAR/HISAT2 only.</td></tr>
-      <tr><td><code>--counts</code></td><td>Enters at differential expression from a pre-computed gene count matrix (featureCounts wide or plain gene &times; sample), skipping FastQC, fastp, alignment and quantification. DESeq2, edgeR and enrichment run as normal. Requires <code>--input</code> (design) and <code>--gtf</code> (annotation).</td></tr>
-      <tr><td><code>--stop_at preQC</code></td><td>Stops after FastQC + fastp.</td></tr>
-      <tr><td><code>--stop_at postQC</code></td><td>Stops after alignment, SAMtools index, RSeQC and BigWig.</td></tr>
-      <tr><td><code>--stop_at DE</code></td><td>Stops after gene quantification, DESeq2, edgeR and the transcript-usage tests (<code>--dtu</code>, <code>--diffsplice</code>, <code>--isoform_switch</code>). rMATS, STAR-Fusion and enrichment need full depth.</td></tr>
-      <tr><td><code>--ctat_lib</code></td><td>Enables STAR-Fusion (STAR only, full depth).</td></tr>
-      <tr><td><code>--isoform_switch</code> + <code>--transcript_fasta</code></td><td>Enables IsoformSwitchAnalyzeR (Salmon only). Runs at the <code>DE</code> stage, beside <code>--dtu</code> and <code>--diffsplice</code>.</td></tr>
-      <tr><td><code>--dtu</code></td><td>Enables the DEXSeq differential transcript usage test (Salmon or Kallisto; needs <code>--gtf</code>).</td></tr>
-      <tr><td><code>--diffsplice</code></td><td>Enables the edgeR diffSpliceDGE test: exon-level usage on STAR/HISAT2, transcript-level usage on Salmon/Kallisto (needs <code>--gtf</code>).</td></tr>
-      <tr><td><code>--gmt</code></td><td>Enables GSEA. gProfiler runs whenever differential expression runs.</td></tr>
-    </table>
-    <div class="edgekey" style="margin-top:14px;">MultiQC and the Quarto report always run and aggregate whatever stages executed.</div>
-  </div>
+    <div id="al-wrap">
+      <div class="sec-h">2 · Aligner Route</div>
+      <div class="seg">
+        <button class="sbtn active" data-al="star"><span class="d" style="background:var(--star)"></span>STAR</button>
+        <button class="sbtn" data-al="hisat2"><span class="d" style="background:var(--hisat2)"></span>HISAT2</button>
+        <button class="sbtn" data-al="kallisto"><span class="d" style="background:var(--kallisto)"></span>Kallisto</button>
+        <button class="sbtn" data-al="salmon"><span class="d" style="background:var(--salmon)"></span>Salmon</button>
+      </div>
+    </div>
 
-  <footer>rnaseq-flow: pipeline DAG overview &bull; see README.md, USAGE.md and OUTPUTS.md for details</footer>
+    <div>
+      <div class="sec-h">3 · Stop Depth (--stop_at)</div>
+      <div class="seg">
+        <button class="sbtn" data-stop="1">preQC (L1)</button>
+        <button class="sbtn" data-stop="2">postQC (L2)</button>
+        <button class="sbtn" data-stop="3">DE (L3)</button>
+        <button class="sbtn active" data-stop="4">Full / GSEA</button>
+      </div>
+    </div>
 
+    <div>
+      <div class="sec-h">4 · Files &amp; Optional Flags</div>
+      <div class="sw-list">
+        <label class="sw"><div><code>--gtf</code><small>Annotation (STAR, RSeQC, DE)</small></div><input type="checkbox" data-f="gtf" checked></label>
+        <label class="sw"><div><code>--umi</code><small>Extract L1 + Dedup L2 (BAM)</small></div><input type="checkbox" data-f="umi"></label>
+        <label class="sw"><div><code>--remove_rrna</code><small>SortMeRNA filter</small></div><input type="checkbox" data-f="rrna"></label>
+        <label class="sw"><div><code>--skip_dupradar</code><small>Opt-out Picard + dupRadar</small></div><input type="checkbox" data-f="skipdup"></label>
+        <label class="sw"><div><code>--diffsplice</code><small>Exon (BAM) / Tx (Pseudo)</small></div><input type="checkbox" data-f="diffsplice"></label>
+        <label class="sw"><div><code>--dtu</code><small>DEXSeq (Salmon/Kallisto)</small></div><input type="checkbox" data-f="dtu"></label>
+        <label class="sw"><div><code>--isoform_switch</code><small>Salmon + --transcript_fasta</small></div><input type="checkbox" data-f="isoform"></label>
+        <label class="sw"><div><code>--gmt</code><small>GSEA pathway sets (L4)</small></div><input type="checkbox" data-f="gmt" checked></label>
+        <label class="sw"><div><code>--ctat_lib</code><small>STAR-Fusion (STAR, L4)</small></div><input type="checkbox" data-f="ctat"></label>
+      </div>
+    </div>
+  </aside>
+
+  <!-- CENTER GRAPH -->
+  <main class="center-pane">
+    <div class="cli-bar">
+      <div class="cli-code" id="cli-code">nextflow run main.nf ...</div>
+      <button class="copy-btn" onclick="copyCLI()">Copy CLI</button>
+    </div>
+
+    <div class="prof-strip">
+      <div class="prof-left">
+        <span class="prof-lbl">-profile:</span>
+        <button class="ppill active" data-prof="docker">docker</button>
+        <button class="ppill" data-prof="singularity">singularity</button>
+        <button class="ppill" data-prof="conda">conda</button>
+        <button class="ppill" data-prof="sge">sge</button>
+        <button class="ppill" data-prof="slurm">slurm</button>
+        <button class="ppill" data-prof="tre">TRE / offline</button>
+        <span class="psep"></span>
+        <button class="ppill mod" data-mod="test_yeast">+ test_yeast</button>
+        <button class="ppill mod" data-mod="test">+ test (-stub-run)</button>
+      </div>
+      <div class="stats-row" id="stats-row"></div>
+    </div>
+    <div class="notices" id="notices"></div>
+
+    <div class="card svg-card">
+      <svg id="hyb" viewBox="0 0 1276 688" xmlns="http://www.w3.org/2000/svg">
+        <!-- Level Washes -->
+        <rect x="10"   y="10" width="225" height="668" rx="10" fill="var(--wash-1)"/>
+        <rect x="245"  y="10" width="391" height="668" rx="10" fill="var(--wash-2)"/>
+        <rect x="646"  y="10" width="275" height="668" rx="10" fill="var(--wash-3)"/>
+        <rect x="931"  y="10" width="175" height="668" rx="10" fill="var(--wash-4)"/>
+        <rect x="1116" y="10" width="150" height="668" rx="10" fill="var(--wash-5)"/>
+
+        <text x="122"  y="38" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="0.4" fill="var(--muted)">L1 · preQC</text>
+        <text x="440"  y="38" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="0.4" fill="var(--hisat2)">L2 · postQC / ALIGN</text>
+        <text x="783"  y="38" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="0.4" fill="var(--kallisto)">L3 · DE &amp; USAGE</text>
+        <text x="1018" y="38" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="0.4" fill="var(--salmon)">L4 · GSEA / STRUCT</text>
+        <text x="1191" y="38" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="0.4" fill="var(--accent)">OUTPUTS</text>
+
+        <!-- Stop-at vertical laser -->
+        <line id="laser" x1="0" y1="10" x2="0" y2="678" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="8 5" style="display:none"/>
+
+        <!-- Shifted down 28px for generous breathing room under enlarged headers -->
+        <g transform="translate(0, 28)">
+          <!-- MultiQC Collector Rail -->
+          <g id="h-mqc-bus"></g>
+          <g id="h-edges"></g>
+          <g id="h-nodes"></g>
+        </g>
+      </svg>
+      <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:center;padding:8px 10px 2px;border-top:1px solid var(--border);margin-top:6px;font-size:11px;color:var(--muted)">
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="var(--accent)" stroke-width="3.2" stroke-dasharray="10 6"/></svg><strong style="color:var(--text)">Animated dashes:</strong> Active primary dataflow</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg width="38" height="10"><line x1="0" y1="5" x2="30" y2="5" stroke="var(--qc)" stroke-width="1.8" stroke-dasharray="3 4"/><polygon points="29,2 36,5 29,8" fill="var(--qc)"/></svg><strong style="color:var(--text)">Fine dotted taps:</strong> QC log / metric feed to MultiQC Rail</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#64748b" stroke-width="1.8" opacity="0.3"/></svg><strong style="color:var(--text)">Dimmed solid:</strong> Inactive / skipped path</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="7 5"/></svg><strong style="color:var(--text)">Red dashed:</strong> <code>--stop_at</code> cutoff</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- RIGHT INSPECTOR + OUTPUT CHECKLIST -->
+  <aside class="card right-pane">
+    <div>
+      <div class="sec-h">Station Inspector</div>
+      <div class="insp-box" id="insp-box">
+        <div class="insp-title">Click any station or folder</div>
+        <div class="insp-mod">Interactive Hybrid Studio</div>
+        <p class="insp-desc">Click any node on the map or any folder below to highlight its exact connections and inspect its module, gate, and destination.</p>
+      </div>
+    </div>
+
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div class="sec-h">Live Output Directories (Click to Trace)</div>
+      <div class="out-list" id="out-list"></div>
+    </div>
+  </aside>
 </div>
+
+<section class="extras">
+
+  <div id="helpers"></div>
+
+  <div class="card">
+    <div class="sec-h">What the gates do</div>
+    <div class="sub">The map above answers this interactively. The table is the written version, and the one that survives printing.</div>
+    <table>
+      <tr><th>Gate</th><th>Effect</th></tr>
+      <tr><td><code>--aligner</code></td><td>Exactly one of STAR, HISAT2, Salmon or kallisto runs. DESeq2 and edgeR run on every route: the genome aligners feed them through featureCounts, the pseudo-aligners through tximport. SAMtools, RSeQC, the bigWigs, Picard, dupRadar and rMATS are genome routes only.</td></tr>
+      <tr><td><code>--counts</code></td><td>Enters at differential expression from a gene count matrix, skipping read QC, alignment and quantification, and skipping MultiQC with them. Needs <code>--input</code> for the design and <code>--gtf</code> for annotation.</td></tr>
+      <tr><td><code>--stop_at preQC</code></td><td>Stops after FastQC and fastp, plus UMI extraction and rRNA filtering when asked for.</td></tr>
+      <tr><td><code>--stop_at postQC</code></td><td>Stops after alignment, indexing, UMI deduplication, RSeQC, the bigWigs and dupRadar. The checkpoint worth using on a new cohort: read the QC, then <code>-resume</code>.</td></tr>
+      <tr><td><code>--stop_at DE</code></td><td>Stops after gene quantification, DESeq2, edgeR and the transcript-usage tests. rMATS, STAR-Fusion and enrichment need full depth.</td></tr>
+      <tr><td><code>--umi</code></td><td>Extracts the UMI before trimming and deduplicates the BAM after alignment. Deduplication needs a BAM, so it happens on STAR and HISAT2 only; on a pseudo-aligner the UMI is extracted and then cannot be used, which the run reports.</td></tr>
+      <tr><td><code>--remove_rrna</code></td><td>Filters rRNA out with SortMeRNA after trimming, so everything downstream is measured on the depleted library.</td></tr>
+      <tr><td><code>--skip_dupradar</code></td><td>Turns off Picard and dupRadar, which otherwise run on the genome routes with a GTF. Neither removes a read either way.</td></tr>
+      <tr><td><code>--ctat_lib</code></td><td>Enables STAR-Fusion. STAR only, full depth.</td></tr>
+      <tr><td><code>--isoform_switch</code></td><td>Enables IsoformSwitchAnalyzeR. Salmon only, and needs <code>--transcript_fasta</code>. Runs at the DE stage beside <code>--dtu</code> and <code>--diffsplice</code>.</td></tr>
+      <tr><td><code>--dtu</code></td><td>Enables the DEXSeq transcript-usage test. Salmon or kallisto, needs <code>--gtf</code>.</td></tr>
+      <tr><td><code>--diffsplice</code></td><td>Enables edgeR diffSpliceDGE: exon usage on the genome routes, transcript usage on the pseudo-aligners. Needs <code>--gtf</code>.</td></tr>
+      <tr><td><code>--gmt</code></td><td>Enables GSEA. gProfiler needs no flag and runs whenever differential expression does.</td></tr>
+      <tr><td><code>--ro_crate false</code></td><td>Turns off the Workflow Run RO-Crate, which is otherwise written on every run.</td></tr>
+    </table>
+  </div>
+
+  <footer>rnaseq-flow workflow map. See README.md, USAGE.md and OUTPUTS.md for the written reference.</footer>
+
+</section>
+
 <script>
-  mermaid.initialize({
-    startOnLoad: true,
-    theme: "base",
-    securityLevel: "loose",
-    flowchart: { curve: "basis", nodeSpacing: 45, rankSpacing: 55, useMaxWidth: true },
-    themeVariables: {
-      fontFamily: "-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
-      fontSize: "14px",
-      lineColor: "#64748b"
+// ---- WORKFLOW MODEL START ----
+// Everything between these markers is the pipeline model and its geometry:
+// the stations, the edges between them, the results/ directories, the MultiQC
+// taps, and the functions that decide where a line runs. It is lifted verbatim
+// by docs/build_map.js to render the static map, and checked against
+// modules/local/ by tests/check_overview.py, so the interactive page and the
+// committed image cannot disagree about what the pipeline does.
+//
+// Keep it free of anything that touches the DOM or the panel. `st` below is UI
+// state and the generator ignores it; it lives here only because the gating in
+// evaluate() reads it.
+//
+// Adding a process to the pipeline means adding it here too, or CI fails.
+const C = {
+  star:'var(--star)', hisat2:'var(--hisat2)', kallisto:'var(--kallisto)', salmon:'var(--salmon)',
+  counts:'var(--counts)', qc:'var(--qc)', splice:'var(--splice)', accent:'var(--accent)',
+  slate:'#64748b', amber:'#f59e0b', navy:'#1f4e79', teal:'#0f766e'
+};
+
+const st = {
+  profile:'docker', mod:null,
+  entry:'csv', aligner:'star', stop:4,
+  gtf:true, umi:false, rrna:false, skipdup:false,
+  diffsplice:false, dtu:false, isoform:false, gmt:true, ctat:false,
+  focusNode: null
+};
+
+const NODES = [
+  { id:'fastqc', label:'FastQC', x:122, y:112, w:110, color:C.qc, mod:'FASTQC', dest:'MultiQC Rail', desc:'Runs on raw reads before UMI extraction and trimming; plugs directly into the MultiQC Collector Rail.' },
+  { id:'fastq', label:'FASTQ', x:122, y:198, w:132, h:46, color:C.accent, mod:'Channel input', dest:'Pipeline', desc:'Raw paired/single-end reads from CSV samplesheet or file glob.' },
+  { id:'umi_ext', label:'umi_tools ext', x:122, y:292, w:124, color:C.splice, mod:'UMITOOLS_EXTRACT', dest:'fastp + MultiQC Rail', desc:'Extracts UMI bases into read header before fastp trimming. Deduplication runs only on STAR/HISAT2.' },
+  { id:'fastp', label:'fastp', x:122, y:392, w:110, color:C.accent, mod:'FASTP', dest:'Aligner + MultiQC Rail', desc:'Adapter trimming & quality filter producing ch_analysis_reads.' },
+  { id:'sortmerna', label:'SortMeRNA', x:122, y:492, w:120, color:C.splice, mod:'SORTMERNA', dest:'Aligner + MultiQC Rail', desc:'Optional rRNA depletion before alignment (--remove_rrna).' },
+
+  { id:'star', label:'STAR', x:314, y:205, w:92, color:C.star, mod:'STAR_ALIGN', dest:'BAM + Chimeric + MQC', desc:'Splice-aware genome aligner (requires --gtf). Emits BAM and Chimeric.out.junction for STAR-Fusion.' },
+  { id:'hisat2', label:'HISAT2', x:314, y:272, w:92, color:C.hisat2, mod:'HISAT2_ALIGN', dest:'BAM + MultiQC Rail', desc:'Fast genome aligner (GTF optional at alignment time).' },
+  { id:'samtools', label:'SAMtools', x:432, y:238, w:96, color:C.slate, mod:'SAMTOOLS_INDEX', dest:'Pre-dedup BAM + BAI', desc:'Indexes aligned BAM. Picard MarkDuplicates reads this pre-dedup BAM even when --umi is set.' },
+  { id:'umi_dedup', label:'umi dedup', x:432, y:310, w:96, color:C.splice, mod:'UMITOOLS_DEDUP + re-index', dest:'Dedup BAM + MQC', desc:'Deduplicates aligned BAM by UMI and rebuilds .bai for RSeQC, BigWig, featureCounts, and rMATS.' },
+  { id:'picard', label:'Picard', x:432, y:98, w:86, color:C.qc, mod:'PICARD_MARKDUPLICATES', dest:'dupRadar + MultiQC Rail', desc:'Marks duplicates on pre-dedup BAM (opt-out --skip_dupradar). Never drops reads from downstream counts.' },
+  { id:'dupradar', label:'dupRadar', x:568, y:98, w:98, color:C.qc, mod:'DUPRADAR', dest:'MultiQC Rail + Summary', desc:'Distinguishes PCR artifacts from high-expression natural duplicates using Picard BAM + RSeQC strand verdict.' },
+  { id:'rseqc', label:'RSeQC', x:568, y:174, w:98, color:C.qc, mod:'GTF2BED + RSEQC', dest:'Strand Verdict + MQC', desc:'Infers per-sample strandedness for featureCounts, dupRadar, and rMATS; logs feed MultiQC.' },
+  { id:'fc_gene', label:'featureCounts', x:568, y:238, w:112, color:C.slate, mod:'FEATURECOUNTS', dest:'DESeq2/edgeR + MQC', desc:'Gene-level counts from BAM + strand verdict at Level 2 (note: tximport runs at Level 3).' },
+  { id:'bigwig', label:'BigWig (IGV)', x:568, y:310, w:104, color:C.qc, mod:'BAM_TO_BIGWIG', dest:'IGV Files Only (Terminus)', desc:'Normalised coverage tracks (.bw) for IGV. The only genuine terminus in the pipeline: nothing downstream consumes them.' },
+  { id:'kallisto', label:'Kallisto', x:400, y:475, w:110, color:C.kallisto, mod:'KALLISTO_QUANT', dest:'tximport + MQC', desc:'Pseudo-aligner (no BAM). Requires explicit --strandedness if library is stranded.' },
+  { id:'salmon', label:'Salmon', x:400, y:555, w:110, color:C.salmon, mod:'SALMON_QUANT', dest:'tximport + Isoform + MQC', desc:'Selective-alignment quantifier with --libType A auto-strand detection (no BAM).' },
+
+  { id:'fc_exon', label:'fc -f (exon)', x:714, y:182, w:106, color:C.splice, mod:'FEATURECOUNTS_EXON', dest:'edgeR diffSplice (exon)', desc:'Second featureCounts run at exon level (-f) for --diffsplice on STAR/HISAT2.' },
+  { id:'diff_ex', label:'diffSplice (ex)', x:848, y:182, w:116, color:C.splice, mod:'DIFFSPLICE (exon)', dest:'Quarto Report', desc:'Differential exon usage test on genome routes (independent of rMATS).' },
+  { id:'counts_in', label:'--counts', x:714, y:335, w:100, color:C.counts, mod:'Count-matrix express entry', dest:'DESeq2 + edgeR', desc:'Skips Levels 1 & 2 and MultiQC entirely; enters directly at Level 3 DE.' },
+  { id:'deseq2', label:'DESeq2', x:848, y:310, w:108, color:C.accent, mod:'DESEQ2 (+ GTF2GENEINFO)', dest:'Quarto + L4 Enrichment', desc:'Primary DE caller with apeglm shrinkage; sole feeder of gProfiler & GSEA.' },
+  { id:'edger', label:'edgeR', x:848, y:392, w:108, color:C.slate, mod:'EDGER (+ GTF2GENEINFO)', dest:'Quarto report only', desc:'Independent DE cross-check; feeds the Quarto report directly, but not GSEA or gProfiler.' },
+  { id:'tximport', label:'tximport', x:714, y:508, w:106, color:C.slate, mod:'TXIMPORT', dest:'DESeq2 + edgeR', desc:'Summarises Salmon/Kallisto transcript quantifications to gene level at Level 3.' },
+  { id:'dtu', label:'DEXSeq DTU', x:848, y:485, w:112, color:C.splice, mod:'DTU', dest:'Quarto Report', desc:'Differential transcript usage (Salmon/Kallisto only).' },
+  { id:'diff_tx', label:'diffSplice (tx)', x:848, y:548, w:116, color:C.splice, mod:'DIFFSPLICE (transcript)', dest:'Quarto Report', desc:'Transcript-level differential splicing via edgeR (Salmon/Kallisto).' },
+  { id:'isoform', label:'IsoformSwitch', x:726, y:602, w:124, color:C.salmon, mod:'ISOFORM_SWITCH', dest:'Quarto Report', desc:'IsoformSwitchAnalyzeR (Salmon only; requires --transcript_fasta).' },
+
+  { id:'starfusion', label:'STAR-Fusion', x:1018, y:134, w:120, color:C.star, mod:'STAR_FUSION', dest:'MultiQC Rail', desc:'Calls gene fusions from STAR Chimeric.out.junction (made at L2). Currently feeds MultiQC.' },
+  { id:'rmats', label:'rMATS', x:1018, y:238, w:114, color:C.splice, mod:'RMATS', dest:'Quarto Report', desc:'Event-level splicing from the Level 2 BAMs plus the RSeQC cohort strandedness verdict. With --umi it reads the deduplicated BAM, like featureCounts.' },
+  { id:'gprofiler', label:'gProfiler', x:1018, y:350, w:114, color:C.accent, mod:'GPROFILER', dest:'Quarto Report', desc:'Unconditional Level 4 ORA on DESeq2 significant genes (--organism).' },
+  { id:'gsea', label:'GSEA', x:1018, y:440, w:114, color:C.amber, mod:'GSEA', dest:'Quarto Report', desc:'Ranked pathway GSEA on DESeq2 output when --gmt is provided.' },
+
+  { id:'multiqc', label:'MultiQC', x:1191, y:200, w:114, color:C.slate, mod:'MULTIQC', dest:'HTML + Quarto', desc:'Aggregates all QC logs & STAR-Fusion from the MultiQC Collector Rail (skipped on --counts).' },
+  { id:'quarto', label:'Quarto HTML', x:1191, y:350, w:118, color:C.navy, mod:'QUARTO_REPORT', dest:'Unified HTML Report', desc:'Always runs; combines MultiQC data, run_manifest.json, DE, enrichment, splicing, DTU & isoform switching.' },
+  { id:'rocrate', label:'RO-Crate', x:1191, y:505, w:114, color:C.teal, mod:'onComplete + CrateEnricher', dest:'pipeline_info/ + JSON', desc:'Execution trace summary HTML + SHA-256 enriched Workflow Run RO-Crate (opt-out --ro_crate false).' }
+];
+
+const EDGES = [
+  ['fastq','fastqc',C.qc], ['fastq','umi_ext',C.splice], ['fastq','fastp',C.accent],
+  ['umi_ext','fastp',C.splice], ['fastp','sortmerna',C.splice],
+  ['fastp','star',C.star], ['sortmerna','star',C.star],
+  ['fastp','hisat2',C.hisat2], ['sortmerna','hisat2',C.hisat2],
+  ['fastp','kallisto',C.kallisto], ['sortmerna','kallisto',C.kallisto],
+  ['fastp','salmon',C.salmon], ['sortmerna','salmon',C.salmon],
+  ['star','samtools',C.star], ['hisat2','samtools',C.hisat2],
+  ['samtools','umi_dedup',C.splice], ['samtools','picard',C.qc], ['picard','dupradar',C.qc],
+  ['samtools','rseqc',C.qc], ['rseqc','dupradar',C.qc],
+  ['samtools','bigwig',C.qc], ['samtools','fc_gene',C.slate], ['umi_dedup','fc_gene',C.splice],
+  ['rseqc','fc_gene',C.qc],
+  ['fc_gene','deseq2',C.accent], ['fc_gene','edger',C.slate],
+  // FEATURECOUNTS_EXON consumes ch_fc_input, the same BAM and strand verdict
+  // featureCounts gets (workflows/rnaseq.nf:1377), so it is a sibling of
+  // fc_gene and not downstream of it. Drawn from the BAM, routed around
+  // fc_gene rather than through it.
+  ['samtools','fc_exon',C.splice], ['umi_dedup','fc_exon',C.splice],
+  ['fc_exon','diff_ex',C.splice],
+  ['kallisto','tximport',C.kallisto], ['salmon','tximport',C.salmon],
+  ['tximport','deseq2',C.accent], ['tximport','edger',C.slate],
+  ['kallisto','dtu',C.splice], ['salmon','dtu',C.splice],
+  ['kallisto','diff_tx',C.splice], ['salmon','diff_tx',C.splice],
+  ['salmon','isoform',C.salmon],
+  ['counts_in','deseq2',C.counts], ['counts_in','edger',C.counts],
+  ['deseq2','gprofiler',C.accent], ['deseq2','gsea',C.amber],
+  ['star','starfusion',C.star], ['samtools','rmats',C.splice],
+  // rMATS takes the cohort --libType from the RSeQC strandedness verdict,
+  // collapsed by rmatsLibType() at workflows/rnaseq.nf:1304.
+  ['rseqc','rmats',C.qc],
+  ['rmats','quarto',C.splice], ['gprofiler','quarto',C.accent], ['gsea','quarto',C.amber],
+  ['edger','quarto',C.slate], ['diff_ex','quarto',C.splice], ['dtu','quarto',C.splice],
+  ['diff_tx','quarto',C.splice], ['isoform','quarto',C.salmon],
+  ['multiqc','quarto',C.slate], ['quarto','rocrate',C.teal]
+];
+
+const OUTPUTS = [
+  { path:'quarto_report/', desc:'Unified analysis HTML', node:'quarto' },
+  { path:'multiqc/', desc:'QC + STAR-Fusion HTML', node:'multiqc' },
+  { path:'pipeline_info/', desc:'Summary + RO-Crate', node:'rocrate' },
+  { path:'deseq2_output/', desc:'DESeq2 DE, PCA, volcano', node:'deseq2' },
+  { path:'edger_output/', desc:'edgeR cross-check DE', node:'edger' },
+  { path:'gprofiler_output/', desc:'ORA enrichment (L4)', node:'gprofiler' },
+  { path:'gsea_output/', desc:'Ranked GSEA (--gmt)', node:'gsea' },
+  { path:'featurecounts/', desc:'Gene counts (L2)', node:'fc_gene' },
+  { path:'tximport/', desc:'Tx → gene counts (L3)', node:'tximport' },
+  { path:'dupradar/', desc:'Dup QC & intercept', node:'dupradar' },
+  { path:'bam_to_bigwig/', desc:'IGV .bw (terminus)', node:'bigwig' },
+  { path:'rmats_output/', desc:'Event splicing (rMATS)', node:'rmats' },
+  { path:'diffsplice_output/', desc:'edgeR diffSplice', node:'diff_ex', altNode:'diff_tx' },
+  { path:'dtu_output/', desc:'DEXSeq DTU', node:'dtu' },
+  { path:'isoform_switch/', desc:'IsoformSwitchAnalyzeR', node:'isoform' },
+  { path:'star_fusion/', desc:'STAR-Fusion calls', node:'starfusion' },
+  { path:'umitools/', desc:'UMI extract & dedup', node:'umi_ext' },
+  { path:'sortmerna/', desc:'rRNA depletion logs', node:'sortmerna' }
+];
+
+// MultiQC Collector Rail taps routed strictly through open gutters (zero pill overlap)
+// The four aligner taps rise straight from the top centre of their own pill.
+// STAR, HISAT2, Kallisto and Salmon are stacked two to a column, so the lower
+// one of each pair passes behind the station above it: the node boxes are
+// opaque and are drawn after the taps, so the line reads as a straight riser
+// interrupted by a station rather than as a connection to it.
+//
+// Every other tap is unchanged.
+const MQC_TAPS = [
+  { id:'umi_ext',    x0:60,  y0:292, laneX:48,  col:C.splice, dashed:true },
+  { id:'fastp',      x0:67,  y0:392, laneX:37,  col:C.accent, dashed:true },
+  { id:'sortmerna',  x0:62,  y0:492, laneX:26,  col:C.splice, dashed:true },
+  { id:'star',       x0:314, y0:188, laneX:314, col:C.star,   dashed:true },
+  { id:'hisat2',     x0:314, y0:255, laneX:314, col:C.hisat2, dashed:true },
+  // Both pseudo-aligners report to MultiQC too: SALMON_QUANT and
+  // KALLISTO_QUANT mix into ch_align_results, the same channel the genome
+  // aligners use, and assets/multiqc_config.yml lists salmon and kallisto as
+  // modules.
+  { id:'kallisto',   x0:400, y0:458, laneX:400, col:C.kallisto, dashed:true },
+  { id:'salmon',     x0:400, y0:538, laneX:400, col:C.salmon,   dashed:true },
+  { id:'picard',     x0:432, y0:81,  laneX:432, col:C.qc,     dashed:true },
+  { id:'dupradar',   x0:568, y0:81,  laneX:568, col:C.qc,     dashed:true },
+  { id:'rseqc',      x0:617, y0:174, laneX:628, col:C.qc,     dashed:true },
+  { id:'fc_gene',    x0:624, y0:232, laneX:636, col:C.slate,  dashed:true },
+  { id:'starfusion', x0:1018, y0:117, laneX:1018, col:C.star, dashed:true }
+];
+
+function roundedTapPath(x0, y0, laneX, busY, r = 10) {
+  if (Math.abs(x0 - laneX) < 2) {
+    return `M ${x0} ${y0} L ${laneX} ${busY}`;
+  }
+  const dirX = laneX > x0 ? 1 : -1;
+  const rr = Math.min(r, Math.abs(laneX - x0) * 0.85, Math.abs(y0 - busY) / 2);
+  return [
+    `M ${x0} ${y0}`,
+    `L ${laneX - dirX * rr} ${y0}`,
+    `Q ${laneX} ${y0} ${laneX} ${y0 - rr}`,
+    `L ${laneX} ${busY + rr}`,
+    `Q ${laneX} ${busY} ${laneX + rr} ${busY}`
+  ].join(' ');
+}
+
+// Smooth rounded orthogonal connector (replaces sharp 90-degree corners with Q curves)
+function roundedOrthoPath(x1, y1, x2, y2, midX, r = 14) {
+  if (Math.abs(y2 - y1) < 2) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const dirX1 = midX >= x1 ? 1 : -1;
+  const dirX2 = x2 >= midX ? 1 : -1;
+  const dirY  = y2 >= y1 ? 1 : -1;
+  const rr = Math.min(r, Math.abs(midX - x1) / 2, Math.abs(x2 - midX) / 2, Math.abs(y2 - y1) / 2);
+  if (rr < 2) return `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+  return [
+    `M ${x1} ${y1}`,
+    `L ${midX - dirX1 * rr} ${y1}`,
+    `Q ${midX} ${y1} ${midX} ${y1 + dirY * rr}`,
+    `L ${midX} ${y2 - dirY * rr}`,
+    `Q ${midX} ${y2} ${midX + dirX2 * rr} ${y2}`,
+    `L ${x2} ${y2}`
+  ].join(' ');
+}
+
+// Smooth rounded path through an orthogonal polyline of any length.
+// roundedOrthoPath covers the common horizontal-vertical-horizontal case; the
+// detour routes that dodge featureCounts and fc_exon need four segments, and a
+// sharp corner on those reads as a different kind of line from every other
+// edge on the map.
+function roundedPolyPath(pts, r = 14) {
+  if (pts.length < 3) return pts.map((p, i) => `${i ? 'L' : 'M'} ${p[0]} ${p[1]}`).join(' ');
+  const out = [`M ${pts[0][0]} ${pts[0][1]}`];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
+    const inLen = Math.hypot(cx - px, cy - py), outLen = Math.hypot(nx - cx, ny - cy);
+    const rr = Math.min(r, inLen / 2, outLen / 2);
+    if (rr < 2) { out.push(`L ${cx} ${cy}`); continue; }
+    out.push(
+      `L ${cx - (cx - px) / inLen * rr} ${cy - (cy - py) / inLen * rr}`,
+      `Q ${cx} ${cy} ${cx + (nx - cx) / outLen * rr} ${cy + (ny - cy) / outLen * rr}`
+    );
+  }
+  const end = pts[pts.length - 1];
+  out.push(`L ${end[0]} ${end[1]}`);
+  return out.join(' ');
+}
+
+const nmap = Object.fromEntries(NODES.map(n => [n.id, n]));
+
+// Lanes into the Quarto report, so eight incoming edges do not stack.
+const QUARTO_LANES = {
+  diff_ex:   { yOff: -12, midX: 1090 },
+  rmats:     { yOff: -6,  midX: 1102 },
+  gprofiler: { yOff: 0,   midX: 1108 },
+  gsea:      { yOff: 6,   midX: 1102 },
+  edger:     { yOff: 12,  midX: 1090 },
+  dtu:       { yOff: 12,  midX: 1080 },
+  diff_tx:   { yOff: 12,  midX: 1080 },
+  isoform:   { yOff: 12,  midX: 1080 }
+};
+
+// Edges that are drawn only when the step they bypass is absent: with
+// SortMeRNA on, the aligners are fed by it rather than by fastp, and with UMI
+// extraction on, fastp is fed by that rather than straight from the reads.
+function edgeSuppressed(a, b, active) {
+  if (a === 'fastp' && ['star','hisat2','kallisto','salmon'].includes(b) && active.sortmerna) return true;
+  if (a === 'fastq' && b === 'fastp' && active.umi_ext) return true;
+  return false;
+}
+
+// Where an edge runs. Pure geometry, so the static renderer in
+// docs/build_map.js produces the same lines as the page. The special cases are
+// not cosmetic: each one names boxes the straight path would cross, and two of
+// them exist to avoid drawing a dependency that is not there.
+function edgePath(a, b) {
+  const na = nmap[a], nb = nmap[b];
+  if (b === 'fc_exon') {
+    // Under fc_gene (x 512..624, y 221..255) and up the clear gutter at
+    // x 645..652, because the straight path would cross the very box this edge
+    // exists to say it does not come from.
+    const lane = a === 'samtools' ? 645 : 652;
+    const dropY = a === 'samtools' ? 274 : 345;
+    return roundedPolyPath([[na.x, na.y + 17], [na.x, dropY], [lane, dropY],
+                            [lane, nb.y], [nb.x - nb.w/2, nb.y]]);
+  }
+  if (a === 'rseqc' && b === 'rmats') {
+    // Corridor at y=210, below fc_exon and diff_ex (both y 165..199) and above
+    // the DE row.
+    return roundedPolyPath([[na.x, na.y + 17], [na.x, 210], [940, 210],
+                            [940, nb.y], [nb.x - nb.w/2, nb.y]]);
+  }
+  if (a === 'star' && b === 'starfusion') {
+    // Open corridor at y=134, between dupRadar (y=98) and RSeQC and fc -f
+    // (y=174 and 182).
+    return roundedOrthoPath(na.x + na.w/2, na.y - 6, nb.x - nb.w/2, nb.y, 372, 14);
+  }
+  if (b === 'quarto' && QUARTO_LANES[a]) {
+    const lane = QUARTO_LANES[a];
+    return roundedOrthoPath(na.x + na.w/2, na.y, nb.x - nb.w/2, nb.y + lane.yOff, lane.midX, 14);
+  }
+  if (Math.abs(na.x - nb.x) < 4) return `M ${na.x} ${na.y} L ${nb.x} ${nb.y}`;
+  const x1 = na.x + (nb.x > na.x ? na.w/2 : -na.w/2);
+  const x2 = nb.x - (nb.x > na.x ? nb.w/2 : -nb.w/2);
+  return roundedOrthoPath(x1, na.y, x2, nb.y, (x1 + x2) / 2, 14);
+}
+// The two helper workflows. They are separate runs from the analysis above,
+// so they are not stations on the main map, but they are real processes and
+// belong in the model rather than in hand-drawn prose.
+//
+// Each row is an independent chain: nothing crosses, so they need no routing.
+// That is deliberate. These used to be mermaid graphs, and the index-building
+// one had drifted, showing the transcript FASTA as a plain input years after
+// GFFREAD started cutting it from the genome and the GTF.
+const HELPERS = [
+  {
+    title: 'Helper workflow: reference download',
+    entry: '--download_refs',
+    note: 'Fetches references and exits. None of the stations above are involved.',
+    rows: [
+      { chain: [['--download_species', 'in'], ['DOWNLOAD_REFS', 'proc'],
+                ['genome FASTA, GTF, reference_metadata.json', 'out']] },
+      { chain: [['--organism', 'in'], ['DOWNLOAD_GMT', 'proc'], ['GMT gene sets', 'out']],
+        dashed: true, note: 'only with --download_gmt' }
+    ]
+  },
+  {
+    title: 'Helper workflow: index building',
+    entry: '--build_indices',
+    note: 'Takes one aligner name or all. Also a separate run. The transcript FASTA is published as transcripts.fa.gz beside the index, so the index and the annotation always describe the same transcript set.',
+    rows: [
+      { chain: [['genome FASTA + GTF', 'in'], ['STAR_GENOME_GENERATE', 'proc'], ['star_index', 'out']] },
+      { chain: [['genome FASTA + GTF', 'in'], ['HISAT2_BUILD', 'proc'], ['hisat2_index', 'out']] },
+      { chain: [['genome FASTA + GTF', 'in'], ['GFFREAD', 'proc'], ['transcript FASTA', 'out']],
+        dashed: true, note: 'skipped if --transcript_fasta is given' },
+      { chain: [['transcript FASTA + genome FASTA', 'in'], ['SALMON_INDEX', 'proc'], ['salmon_index', 'out']] },
+      { chain: [['transcript FASTA', 'in'], ['KALLISTO_INDEX', 'proc'], ['kallisto_index', 'out']] }
+    ]
+  }
+];
+// ---- WORKFLOW MODEL END ----
+
+function evaluate() {
+  const fromCounts = st.entry === 'counts';
+  const isCsv = st.entry === 'csv' || fromCounts;
+  const isGenome = !fromCounts && (st.aligner === 'star' || st.aligner === 'hisat2');
+  const isPseudo = !fromCounts && (st.aligner === 'salmon' || st.aligner === 'kallisto');
+  const lvl = st.stop;
+  const active = {};
+  const notices = [];
+
+  if (fromCounts && !st.gtf) notices.push({t:'err', m:'Hard error: --counts requires --gtf for gene symbols & biotypes.'});
+  if (fromCounts && lvl < 3) notices.push({t:'err', m:'Hard error: --counts enters at Level 3 (DE); --stop_at preQC/postQC leaves nothing to run.'});
+  if (!fromCounts && st.aligner === 'star' && !st.gtf && lvl >= 2) notices.push({t:'err', m:'Hard error: --aligner star requires --gtf (--sjdbGTFfile).'});
+  if (!fromCounts && st.umi && isPseudo) notices.push({t:'warn', m:`Notice: --umi extracts UMI at L1, but ${st.aligner} produces no BAM, so deduplication cannot run.`});
+  if (!fromCounts && st.ctat && st.aligner !== 'star') notices.push({t:'warn', m:`Notice: --ctat_lib requires --aligner star; ignored on ${st.aligner}.`});
+  if (!fromCounts && st.isoform && st.aligner !== 'salmon') notices.push({t:'warn', m:`Notice: --isoform_switch runs on Salmon only; ignored on ${st.aligner}.`});
+  if (!fromCounts && st.dtu && isGenome) notices.push({t:'warn', m:`Notice: --dtu needs a pseudo-aligner; ignored on ${st.aligner}.`});
+  if (st.entry === 'glob' && lvl >= 3) notices.push({t:'warn', m:'Notice: File glob has no condition column, so DE, enrichment, rMATS, DTU and diffSplice are skipped.'});
+  if (fromCounts && (st.diffsplice || st.dtu || st.isoform || st.ctat || st.umi || st.rrna)) notices.push({t:'warn', m:'Notice: --counts ignores read-processing, splicing, DTU, isoform-switch, and fusion flags.'});
+
+  if (!fromCounts && lvl >= 1) {
+    active.fastq = true; active.fastqc = true; active.fastp = true;
+    if (st.umi) active.umi_ext = true;
+    if (st.rrna) active.sortmerna = true;
+  }
+  if (!fromCounts && lvl >= 2) {
+    if (st.aligner === 'star' && st.gtf) active.star = true;
+    if (st.aligner === 'hisat2') active.hisat2 = true;
+    if (st.aligner === 'kallisto') active.kallisto = true;
+    if (st.aligner === 'salmon') active.salmon = true;
+    if (isGenome && (active.star || active.hisat2)) {
+      active.samtools = true; active.bigwig = true;
+      if (st.umi) active.umi_dedup = true;
+      if (st.gtf) {
+        active.rseqc = true; active.fc_gene = true;
+        if (!st.skipdup) { active.picard = true; active.dupradar = true; }
+      }
     }
+  }
+  let runDE = false;
+  if (lvl >= 3 && isCsv && st.gtf) {
+    if (fromCounts) { active.counts_in = true; runDE = true; }
+    else if (isGenome && active.fc_gene) {
+      runDE = true;
+      if (st.diffsplice) { active.fc_exon = true; active.diff_ex = true; }
+    } else if (isPseudo && (active.salmon || active.kallisto)) {
+      active.tximport = true; runDE = true;
+      if (st.dtu) active.dtu = true;
+      if (st.diffsplice) active.diff_tx = true;
+      if (st.isoform && st.aligner === 'salmon') active.isoform = true;
+    }
+    if (runDE) { active.deseq2 = true; active.edger = true; }
+  }
+  if (lvl >= 4) {
+    if (runDE) { active.gprofiler = true; if (st.gmt) active.gsea = true; }
+    if (isGenome && isCsv && st.gtf && (active.star || active.hisat2)) active.rmats = true;
+    if (active.star && st.ctat) active.starfusion = true;
+  }
+  if (!fromCounts) active.multiqc = true;
+  active.quarto = true; active.rocrate = true;
+  if (!notices.length) notices.push({t:'ok', m:'Clean configuration: no conflicts and nothing silently skipped.'});
+  return { active, notices };
+}
+
+function buildCLI() {
+  const p = ['nextflow run main.nf'];
+  if (st.mod === 'test') {
+    p.push('-profile test -stub-run');
+  } else {
+    const baseProf = st.profile === 'tre' ? 'singularity' : st.profile;
+    const profStr = st.mod === 'test_yeast' ? `test_yeast,${baseProf}` : baseProf;
+    p.push(`-profile ${profStr}`);
+    if (st.profile === 'tre') p.push('-c offline.config');
+    if (st.profile === 'slurm') p.push('--slurm_partition compute');
+  }
+  if (st.entry === 'counts') p.push('--counts counts.tsv --input samplesheet.csv');
+  else if (st.entry === 'csv') p.push('--input samplesheet.csv');
+  else p.push("--input 'data/*_R{1,2}.fastq.gz'");
+  if (st.entry !== 'counts') p.push(`--aligner ${st.aligner} --${st.aligner}_index refs/${st.aligner}_idx`);
+  if (st.gtf) p.push('--gtf refs/genes.gtf');
+  if (st.stop < 4) p.push(`--stop_at ${['','preQC','postQC','DE'][st.stop]}`);
+  if (st.umi) p.push("--umi --umitools_bc_pattern 'NNNNNNNN'");
+  if (st.rrna) p.push('--remove_rrna --rrna_fasta refs/rrna.fa');
+  if (st.skipdup) p.push('--skip_dupradar');
+  if (st.diffsplice) p.push('--diffsplice');
+  if (st.dtu) p.push('--dtu');
+  if (st.isoform) p.push('--isoform_switch --transcript_fasta refs/transcripts.fa.gz');
+  if (st.gmt) p.push('--gmt refs/hallmark.gmt');
+  if (st.ctat) p.push('--ctat_lib refs/ctat_lib');
+  return p.join(' ');
+}
+
+// The helper workflows, as tables built from HELPERS in the model rather than
+// hand-written HTML. Each chain is [input, process, output], which reads
+// straight across as three columns.
+//
+// Generated rather than written out because the hand-written version is what
+// drifted before: the index-building diagram showed the transcript FASTA as a
+// plain input for a year after GFFREAD started cutting it from the genome and
+// the GTF. Keeping the processes in the model is also what lets
+// tests/check_overview.py insist that every process in modules/local/ appears
+// somewhere on this page.
+function renderHelpers() {
+  document.getElementById('helpers').innerHTML = HELPERS.map(hp => {
+    const rows = hp.rows.map(r => {
+      const [inp, proc, outp] = r.chain.map(c => c[0]);
+      const cond = r.note ? ` <em>(${esc(r.note)})</em>` : '';
+      return `<tr><td>${esc(inp)}</td><td><code>${esc(proc)}</code></td>`
+           + `<td><code>${esc(outp)}</code>${cond}</td></tr>`;
+    }).join('');
+    return `<div class="card">
+      <div class="sec-h">${esc(hp.title)}</div>
+      <div class="sub">Entry point <code>${esc(hp.entry)}</code>. ${esc(hp.note)}</div>
+      <table>
+        <tr><th>Built from</th><th>Process</th><th>Output</th></tr>
+        ${rows}
+      </table>
+    </div>`;
+  }).join('');
+}
+
+function esc(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function render() {
+  const { active, notices } = evaluate();
+  document.getElementById('al-wrap').style.opacity = st.entry === 'counts' ? '0.35' : '1';
+  document.getElementById('cli-code').textContent = buildCLI();
+
+  const activeCount = Object.keys(active).length;
+  document.getElementById('stats-row').innerHTML = `
+    <span class="stat"><strong>${activeCount}</strong> active stages</span>
+    <span class="stat"><strong>${NODES.length - activeCount}</strong> dimmed</span>
+    <span class="stat">MultiQC Rail: <strong>${active.multiqc ? 'ON' : 'SKIPPED'}</strong></span>
+    <span class="stat">Quarto HTML: <strong>ON</strong></span>
+  `;
+  document.getElementById('notices').innerHTML = notices.map(n => `<div class="n-item n-${n.t}">${n.m}</div>`).join('');
+
+  // Stop laser
+  const laser = document.getElementById('laser');
+  const lx = { 1:240, 2:641, 3:926, 4:null }[st.stop];
+  if (lx) { laser.style.display='block'; laser.setAttribute('x1', lx); laser.setAttribute('x2', lx); }
+  else laser.style.display='none';
+
+  const bg = document.getElementById('h-mqc-bus');
+  const eg = document.getElementById('h-edges');
+  const ng = document.getElementById('h-nodes');
+  bg.innerHTML = ''; eg.innerHTML = ''; ng.innerHTML = '';
+
+  // MultiQC Collector Bus along y=58: extends left to cover active L1 left-gutter taps, smooth rounded turns
+  const tapIds = ['fastqc', ...MQC_TAPS.map(t => t.id)];
+  const mqcBusOn = !!active.multiqc && (!st.focusNode || st.focusNode === 'multiqc' || tapIds.includes(st.focusNode));
+  const busY = 58;
+  const railStartX = active.sortmerna ? 26 : (active.fastp ? 37 : (active.umi_ext ? 48 : 122));
+  const bp = document.createElementNS('http://www.w3.org/2000/svg','path');
+  bp.setAttribute('d', `M ${railStartX + 10} ${busY} L 1175 ${busY} Q 1191 ${busY} 1191 ${busY + 16} L 1191 182`);
+  bp.setAttribute('stroke', C.qc); bp.setAttribute('stroke-width', mqcBusOn ? '3.4' : '1.6');
+  bp.setAttribute('class', 'edge ' + (mqcBusOn ? 'flow' : 'dim'));
+  bg.appendChild(bp);
+
+  // FastQC direct smooth tap into the MultiQC Collector Rail
+  const fqcOn = !!(active.fastqc && active.multiqc && (!st.focusNode || st.focusNode === 'fastqc' || st.focusNode === 'multiqc'));
+  const fqcTap = document.createElementNS('http://www.w3.org/2000/svg','path');
+  fqcTap.setAttribute('d', `M 122 95 L 122 ${busY + 12} Q 122 ${busY} 134 ${busY}`);
+  fqcTap.setAttribute('stroke', C.qc); fqcTap.setAttribute('stroke-width', fqcOn ? '3.2' : '1.5');
+  fqcTap.setAttribute('class', 'edge ' + (fqcOn ? 'flow' : 'dim'));
+  bg.appendChild(fqcTap);
+
+  const bl = document.createElementNS('http://www.w3.org/2000/svg','text');
+  bl.setAttribute('x', 640); bl.setAttribute('y', busY - 6); bl.setAttribute('text-anchor','middle');
+  bl.setAttribute('font-size','9.2'); bl.setAttribute('font-weight','800'); bl.setAttribute('fill', C.qc);
+  bl.setAttribute('opacity', mqcBusOn ? '0.95' : '0.2');
+  bl.textContent = 'MULTIQC COLLECTOR RAIL  (FastQC · fastp · UMI · SortMeRNA · Aligner · Picard · dupRadar · RSeQC · featureCounts · STAR-Fusion → MultiQC)';
+  bg.appendChild(bl);
+
+  // Kallisto and Salmon share a column, so their risers lie on top of one
+  // another above Kallisto. Draw the lit one last or the dimmed line paints
+  // over it. Only one aligner ever runs, so at most one is lit.
+  const tapOn = t => !!(active[t.id] && active.multiqc && (!st.focusNode || st.focusNode === t.id || st.focusNode === 'multiqc'));
+  [...MQC_TAPS].sort((p, q) => (tapOn(p) ? 1 : 0) - (tapOn(q) ? 1 : 0)).forEach(tap => {
+    const on = tapOn(tap);
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d', roundedTapPath(tap.x0, tap.y0, tap.laneX, busY, 10));
+    p.setAttribute('stroke', tap.col); p.setAttribute('stroke-width', on ? (tap.dashed ? '1.8' : '2.8') : '1.1');
+    if (tap.dashed) p.setAttribute('stroke-dasharray', '3 5');
+    p.setAttribute('class', 'edge' + (on ? '' : ' dim'));
+    bg.appendChild(p);
+
+    // Directional upward arrowhead showing travel into the MultiQC Collector Rail
+    const isStraight = Math.abs(tap.x0 - tap.laneX) < 2;
+    const ay = isStraight ? (busY + 9) : (busY + 17);
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+    arrow.setAttribute('points', `${tap.laneX},${ay - 4.5} ${tap.laneX - 3.6},${ay + 3.2} ${tap.laneX + 3.6},${ay + 3.2}`);
+    arrow.setAttribute('fill', tap.col);
+    if (!on) arrow.setAttribute('class', 'dim');
+    bg.appendChild(arrow);
+
+    const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx', tap.laneX + (isStraight ? 0 : 10));
+    dot.setAttribute('cy', busY); dot.setAttribute('r', on ? 3.5 : 2.0);
+    dot.setAttribute('fill', tap.col);
+    if (!on) dot.setAttribute('class', 'dim');
+    bg.appendChild(dot);
   });
+
+  // Dedicated non-overlapping lane offsets for Quarto HTML & custom corridors
+  // Main edges with smooth rounded corners & zero color collisions
+  EDGES.forEach(([a, b, col]) => {
+    if (edgeSuppressed(a, b, active)) return;
+    let isAct = !!(active[a] && active[b]);
+    if (st.focusNode) isAct = isAct && (a === st.focusNode || b === st.focusNode);
+
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d', edgePath(a, b)); p.setAttribute('stroke', col);
+    p.setAttribute('stroke-width', isAct ? '3.4' : '1.7');
+    p.setAttribute('class', 'edge ' + (isAct ? 'flow' : 'dim'));
+    eg.appendChild(p);
+  });
+
+  // Nodes
+  NODES.forEach(n => {
+    let isAct = !!active[n.id];
+    const isFoc = st.focusNode === n.id;
+    if (st.focusNode && !isFoc) isAct = false;
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class', 'node' + (isAct ? '' : ' dim'));
+    const h = n.h || 34, x = n.x - n.w/2, y = n.y - h/2;
+    const isEntry = ['fastq','counts_in'].includes(n.id);
+    const isTerm  = ['multiqc','quarto','rocrate'].includes(n.id);
+    const isShaded = isEntry || isTerm;
+    const shadedFill = n.id === 'fastq' ? '#0284c7' : (n.id === 'counts_in' ? '#0e7490' : n.color);
+    const r = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', n.w); r.setAttribute('height', h);
+    r.setAttribute('rx', n.id === 'fastq' ? 11 : 8);
+    r.setAttribute('fill', isShaded ? shadedFill : 'var(--node-bg)');
+    r.setAttribute('stroke', isShaded ? '#ffffff' : n.color);
+    r.setAttribute('stroke-width', isFoc ? '3.5' : (n.id === 'fastq' ? '2.8' : '2.2'));
+    if (isFoc) r.setAttribute('class', 'hi');
+    g.appendChild(r);
+
+    const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t.setAttribute('x', n.x); t.setAttribute('y', n.y + (n.id === 'fastq' ? 5 : 4)); t.setAttribute('text-anchor','middle');
+    t.setAttribute('font-size', n.id === 'fastq' ? '14' : '11.5');
+    t.setAttribute('font-weight', n.id === 'fastq' ? '800' : '700');
+    t.setAttribute('fill', isShaded ? '#ffffff' : 'var(--node-text)');
+    t.textContent = n.label;
+    g.appendChild(t);
+
+    g.addEventListener('click', () => selectNode(n.id));
+    ng.appendChild(g);
+  });
+
+  // Output checklist: compact 2-column grid, active folders sorted first, zero scrollbar
+  const sortedOuts = [...OUTPUTS].sort((a, b) => {
+    const aOn = !!(active[a.node] || (a.altNode && active[a.altNode]));
+    const bOn = !!(active[b.node] || (b.altNode && active[b.altNode]));
+    return (bOn ? 1 : 0) - (aOn ? 1 : 0);
+  });
+  document.getElementById('out-list').innerHTML = sortedOuts.map(o => {
+    const on = !!(active[o.node] || (o.altNode && active[o.altNode]));
+    const target = active[o.node] ? o.node : (o.altNode && active[o.altNode] ? o.altNode : o.node);
+    const sel = st.focusNode === target;
+    return `<div class="out-item ${on ? '' : 'off'} ${sel ? 'sel' : ''}" title="${o.path}: ${o.desc}${on ? '' : ' (not produced by the current flags)'}" onclick="selectNode('${target}')">
+      <div class="out-path">${folderIcon(on)}<span>${o.path}</span></div>
+      <div class="out-desc">${o.desc}</div>
+    </div>`;
+  }).join('');
+}
+
+// One folder glyph per output row, carrying the state the tick used to carry:
+// filled and in the row's accent when the current flags produce that directory,
+// outline and muted when they do not. Doing both jobs in one glyph adds the
+// directory cue without spending extra width, and drops the "already finished"
+// reading a tick invites, since nothing has run yet. Inline SVG rather than an
+// emoji: the page pulls in no icon font and no external requests, and a colour
+// emoji would ignore both themes.
+const FOLDER_D = 'M 2.4 1.6 H 6 L 7.6 3.6 H 13.6 A 1.4 1.4 0 0 1 15 5 V 11 '
+               + 'A 1.4 1.4 0 0 1 13.6 12.4 H 2.4 A 1.4 1.4 0 0 1 1 11 V 3 '
+               + 'A 1.4 1.4 0 0 1 2.4 1.6 Z';
+
+function folderIcon(on) {
+  const paint = on
+    ? 'fill="currentColor"'
+    : 'fill="none" stroke="var(--muted)" stroke-width="1.3" stroke-linejoin="round"';
+  return `<svg class="out-ico" viewBox="0 0 16 14" aria-hidden="true">`
+       + `<path d="${FOLDER_D}" ${paint}/></svg>`;
+}
+
+function selectNode(id) {
+  st.focusNode = (st.focusNode === id) ? null : id;
+  if (st.focusNode) {
+    const n = nmap[id];
+    document.getElementById('insp-box').innerHTML = `
+      <div class="insp-title">${n.label}</div>
+      <div class="insp-mod">${n.mod} · → ${n.dest}</div>
+      <p class="insp-desc">${n.desc}</p>
+    `;
+  } else {
+    document.getElementById('insp-box').innerHTML = `
+      <div class="insp-title">Click any station or folder</div>
+      <div class="insp-mod">Interactive Hybrid Studio</div>
+      <p class="insp-desc">Click any node on the map or any folder below to highlight its exact connections and inspect its module, gate, and destination.</p>
+    `;
+  }
+  render();
+}
+
+function syncUI() {
+  document.querySelectorAll('[data-prof]').forEach(b => b.classList.toggle('active', b.dataset.prof === st.profile));
+  document.querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('active', b.dataset.mod === st.mod));
+  document.querySelectorAll('[data-entry]').forEach(b => b.classList.toggle('active', b.dataset.entry === st.entry));
+  document.querySelectorAll('[data-al]').forEach(b => b.classList.toggle('active', b.dataset.al === st.aligner));
+  document.querySelectorAll('[data-stop]').forEach(b => b.classList.toggle('active', Number(b.dataset.stop) === st.stop));
+  document.querySelectorAll('[data-f]').forEach(cb => { cb.checked = !!st[cb.dataset.f]; });
+  render();
+}
+
+function applyPreset(name) {
+  Object.assign(st, { entry:'csv', aligner:'star', stop:4, gtf:true, umi:false, rrna:false, skipdup:false, diffsplice:false, dtu:false, isoform:false, gmt:true, ctat:false, focusNode:null });
+  if (name === 'star_full') { st.ctat = true; st.diffsplice = true; }
+  if (name === 'hisat_umi') { st.aligner = 'hisat2'; st.umi = true; st.diffsplice = true; st.rrna = true; }
+  if (name === 'salmon_iso') { st.aligner = 'salmon'; st.dtu = true; st.diffsplice = true; st.isoform = true; }
+  if (name === 'counts') { st.entry = 'counts'; st.gmt = true; }
+  syncUI();
+}
+
+function toggleTheme() { document.body.classList.toggle('light'); }
+function copyCLI() {
+  navigator.clipboard?.writeText(document.getElementById('cli-code').textContent);
+  const b = document.querySelector('.copy-btn'); b.textContent = 'Copied!';
+  setTimeout(() => b.textContent = 'Copy CLI', 1200);
+}
+
+// Auto-enable all compatible options to maximize analysis for each route
+function maximizeRouteOptions(aligner, entry = st.entry) {
+  if (entry === 'counts') {
+    Object.assign(st, { gtf:true, umi:false, rrna:false, skipdup:false, diffsplice:false, dtu:false, isoform:false, gmt:true, ctat:false });
+    return;
+  }
+  const maxByAligner = {
+    star:     { gtf:true, umi:true,  rrna:true, skipdup:false, diffsplice:true, dtu:false, isoform:false, gmt:true, ctat:true  },
+    hisat2:   { gtf:true, umi:true,  rrna:true, skipdup:false, diffsplice:true, dtu:false, isoform:false, gmt:true, ctat:false },
+    salmon:   { gtf:true, umi:false, rrna:true, skipdup:false, diffsplice:true, dtu:true,  isoform:true,  gmt:true, ctat:false },
+    kallisto: { gtf:true, umi:false, rrna:true, skipdup:false, diffsplice:true, dtu:true,  isoform:false, gmt:true, ctat:false }
+  };
+  Object.assign(st, maxByAligner[aligner] || maxByAligner.star);
+}
+
+document.querySelectorAll('[data-prof]').forEach(b => b.addEventListener('click', () => { st.profile = b.dataset.prof; if (st.mod === 'test') st.mod = null; syncUI(); }));
+document.querySelectorAll('[data-mod]').forEach(b => b.addEventListener('click', () => { st.mod = (st.mod === b.dataset.mod) ? null : b.dataset.mod; syncUI(); }));
+document.querySelectorAll('[data-entry]').forEach(b => b.addEventListener('click', () => {
+  st.entry = b.dataset.entry; st.focusNode = null;
+  maximizeRouteOptions(st.aligner, st.entry);
+  syncUI();
+}));
+document.querySelectorAll('[data-al]').forEach(b => b.addEventListener('click', () => {
+  st.aligner = b.dataset.al; st.focusNode = null;
+  maximizeRouteOptions(st.aligner, st.entry);
+  syncUI();
+}));
+document.querySelectorAll('[data-stop]').forEach(b => b.addEventListener('click', () => { st.stop = Number(b.dataset.stop); st.focusNode = null; syncUI(); }));
+document.querySelectorAll('[data-f]').forEach(cb => cb.addEventListener('change', () => { st[cb.dataset.f] = cb.checked; st.focusNode = null; render(); }));
+maximizeRouteOptions(st.aligner, st.entry);
+syncUI();
+// Once at load: the helper workflows are separate runs, so nothing in the
+// panel changes them.
+renderHelpers();
 </script>
 </body>
 </html>

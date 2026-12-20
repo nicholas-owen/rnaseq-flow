@@ -35,7 +35,6 @@ future_improvements.md
 to-fix.md
 
 # Generated or tool-local
-docs/
 .claude/
 __pycache__/
 node_modules/
@@ -43,19 +42,17 @@ node_modules/
 *.pptx
 *.rar
 
-# The deck's generated copies. scripts/slides/build_slides.js rebuilds both
-# from rnaseq-flow.html, which is the authored source and is tracked, so there
-# is nothing here that cannot be recreated in a few seconds.
+# A generated copy of an earlier talk. The current one is built by
+# scripts/slides/build_deck.js from scripts/slides/deck/, which is tracked.
 /rnaseq-flow_Slides.pdf
 
 # rnaseq-flow_User_Guide.docx is deliberately NOT ignored, although it is
-# generated too. It is 59 kB and it is the only file someone can download on
+# generated too. It is about 290 kB and it is the only file someone can download on
 # its own and read the whole guide from, which is worth a binary diff each time
-# it is rebuilt. The deck's .pptx and .pdf are not: both rebuild from
-# rnaseq-flow.html, which is tracked, in about fifteen seconds.
+# it is rebuilt. The talk's two .pptx files are not: scripts/slides/build_deck.js
+# rebuilds both from scripts/slides/deck/, which is tracked.
 #
-# Its generator is docs/build_user_guide.js, which this file ignores along with
-# the rest of docs/, so the guide can only be rebuilt where that script is. The
+# Its generator is docs/build_user_guide.js, which is tracked. The
 # guide's prose lives in that script rather than being read from USAGE.md and
 # OUTPUTS.md: it is a condensation of them, which is the point of it, and the
 # script cites those two files as the long-form version. So editing either one
