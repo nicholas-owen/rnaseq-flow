@@ -1439,6 +1439,17 @@ sha256sum -c rnaseq-flow-1.10.0-singularity.tar.sha256
   records the version each tool reported. The bundle is now for running without
   a network rather than for reproducing a release.
 
+- **Salmon does not reproduce its own numbers exactly.** Two runs of one command
+  on the same index and reads assigned the same 744,483 reads in the yeast
+  cohort, while effective lengths moved on 6,832 of 6,843 transcripts by up to
+  0.168 bases, and 171 of 6,844 gene counts by a read or two. The differential
+  expression tables inherit that, so they are not byte-identical between runs.
+  Salmon 1.10.1 has no seed for this: the online phase updates its fragment
+  length and bias models from whichever thread reaches a fragment first, and
+  `--threads 1` is the only way to pin it. Salmon 2.6.0 made deterministic
+  quantification the default, which is where this goes when the pipeline takes
+  that version.
+
 If your environment has an internal container registry (Harbor, Artifactory,
 Nexus) rather than a shared filesystem, push the bundle's images there and
 override the registry prefix instead of using `NXF_SINGULARITY_CACHEDIR`.
