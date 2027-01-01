@@ -7,6 +7,29 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--validate_only` destroyed the record of a finished run in the same
+  `--outdir`.** The flag answers "is my samplesheet right?" and runs nothing,
+  but the launch still completes, so everything written on completion under a
+  fixed name landed on top of what was there. Measured on a finished yeast run:
+  the RO-Crate went from 552 entities to 92, describing 5 files against that
+  run's 126, and `pipeline_info/run_summary.html` became a summary of nothing.
+  The results themselves were untouched, which is what made it quiet.
+
+  `prov.enabled` is now false under `--validate_only`, the run summary is not
+  written, and the crate-enricher shutdown hook does not run. That last one
+  turned up after the first two were in place: with no new crate to complete,
+  the hook enriched the finished run's crate instead, re-copying the workflow
+  into `.crate/` from the checkout doing the validating. Validate an old
+  results folder from a newer checkout and the crate would have held that code
+  beside results it never produced.
+
+  Those files are the whole exposure: the execution trace, timeline and report
+  carry a timestamp in their names, so they accumulate rather than overwrite. A
+  CI step runs a stub, validates against the same `--outdir`, and compares the
+  crate and the summary byte for byte.
+
 ### Changed
 
 - **Wave is off, and every process names a fixed image.** The eight with no

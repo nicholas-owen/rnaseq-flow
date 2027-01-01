@@ -303,6 +303,40 @@ jobs:
           fi
           echo "ok: extraction ran, deduplication did not"
 
+      # --validate_only answers "is my samplesheet right?" and runs nothing, but
+      # the launch still completes, so anything written on completion under a
+      # fixed name lands on top of whatever is already in --outdir. Pointed at a
+      # finished run it replaced a 552-entity RO-Crate with 92 and overwrote
+      # run_summary.html, leaving the results with no record of themselves.
+      - name: Validating against a finished run leaves its record alone
+        run: |
+          out="$RUNNER_TEMP/out_validate"
+          nextflow run main.nf -profile test -stub-run \
+            --input      "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+            --aligner    star \
+            --star_index "$RUNNER_TEMP/fixtures/star_index" \
+            --gtf        "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --outdir     "$out" \
+            -ansi-log false > /dev/null
+          cp "$out/ro-crate-metadata.json" crate_before.json
+          cp "$out/pipeline_info/run_summary.html" summary_before.html
+          nextflow run main.nf -profile test -stub-run --validate_only \
+            --input      "$RUNNER_TEMP/fixtures/samplesheet.csv" \
+            --aligner    star \
+            --star_index "$RUNNER_TEMP/fixtures/star_index" \
+            --gtf        "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --outdir     "$out" \
+            -ansi-log false > /dev/null
+          cmp crate_before.json   "$out/ro-crate-metadata.json" || {
+            echo "--validate_only rewrote the RO-Crate of a finished run"
+            python3 -c "import json,sys; print('entities before', len(json.load(open('crate_before.json'))['@graph']), 'after', len(json.load(open(sys.argv[1]))['@graph']))" "$out/ro-crate-metadata.json"
+            exit 1
+          }
+          cmp summary_before.html "$out/pipeline_info/run_summary.html" || {
+            echo "--validate_only rewrote run_summary.html of a finished run"
+            exit 1
+          }
+
       # --umi with no pattern reaches umi_tools extract's own usage message
       # after the containers are pulled. Refusing by name up front is the
       # difference between a two-second error and a two-minute one.
