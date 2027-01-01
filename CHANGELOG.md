@@ -7,6 +7,32 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resumed run could leave the previous run's results in `--outdir`.**
+  Nextflow's `publishDir` `overwrite` defaults to true on an ordinary run and
+  false on a resumed one, so a step taken from the cache does not replace what
+  is already published. Run with one `--padj_cutoff`, run again with another,
+  then return to the first with `-resume`: the run is correct and the results
+  folder still holds the second run's tables, with nothing to say so.
+  Reproduced on Nextflow 26.04.6, where the third run logs
+  `Cached process` and the published file keeps the middle run's content.
+
+  Every `publishDir` in `conf/modules.config` now sets
+  `overwrite: params.publish_overwrite`, default true, and a resumed run
+  republishes what it produced. The cost is copying those files again on each
+  resume, several GB on a human run, and `--publish_overwrite false` takes that
+  back for anyone who would rather have the speed.
+
+  No setting covers a file the new run does not produce: change
+  `--reference_level` and the old contrast's tables stay behind under their own
+  names. A run whose `--outdir` already holds a manifest with different
+  settings now says which settings changed and what that leaves behind.
+
+  `tests/validate_topology.py` fails if a `publishDir` block is added without
+  the setting, and a CI step resumes a stub run and asserts that a cached
+  step's published file was replaced.
+
 **Human STAR and HISAT2 counts change, for the genes shared by X and Y.**
 Rebuild the index with `--build_indices` and run the samples again to get them.
 Other genomes are unaffected, and so are Salmon and kallisto runs.

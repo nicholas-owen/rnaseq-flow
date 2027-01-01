@@ -387,6 +387,40 @@ jobs:
       # It was --stop_at DE here until 2026-10-31, when isoform switching moved
       # from level 4 to level 3 and that combination started producing output,
       # which the next step now asserts.
+      # Nextflow's publishDir overwrite defaults to false on -resume, so a
+      # cached step leaves whatever is already published in place: go back to
+      # an earlier setting and the run is right while --outdir still holds the
+      # other run's files, with nothing to say so.
+      #
+      # A stub run writes empty files, so content cannot be the signal here.
+      # The timestamp can: with overwrite set, a cached step's output is copied
+      # over the old one and the file is new; without it, the file is untouched
+      # and keeps the first run's timestamp. FASTQC is the marker because
+      # nothing in the second run changes its inputs, so it is certainly cached.
+      - name: A cached step still republishes what it produced
+        run: |
+          base=(-profile test -stub-run
+                --input "$RUNNER_TEMP/fixtures/samplesheet.csv"
+                --aligner hisat2
+                --hisat2_index "$RUNNER_TEMP/fixtures/hisat2_index"
+                --gtf "$RUNNER_TEMP/fixtures/genome.gtf.gz"
+                --outdir "$RUNNER_TEMP/out_resume")
+          marker="$RUNNER_TEMP/out_resume/fastqc/ctrl_rep1_fastqc.html"
+          nextflow run main.nf "${base[@]}" --padj_cutoff 0.05 -ansi-log false > /dev/null
+          before=$(stat -c %Y "$marker")
+          sleep 2
+          nextflow run main.nf "${base[@]}" --padj_cutoff 0.01 -resume -ansi-log false | tee back.log
+          grep -q "Cached process > RNASEQ:FASTQC" back.log
+          after=$(stat -c %Y "$marker")
+          if [ "$before" = "$after" ]; then
+            echo "FASTQC was cached and its published file was not replaced:"
+            echo "publishDir overwrite is not in effect, so a resumed run can leave stale results"
+            exit 1
+          fi
+          # The run also says the folder already holds different settings, for
+          # the files it cannot replace: a contrast named in a filename, say.
+          grep -q "already holds a run with different settings" back.log
+
       - name: An analysis dropped by --stop_at says so
         run: |
           nextflow run main.nf -profile test -stub-run \

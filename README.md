@@ -339,6 +339,7 @@ silently ignored.
 | `--counts` | No | - | Pre-computed gene count matrix; enters at differential expression, skipping QC/alignment. Requires `--input` and `--gtf` |
 | `--outdir` | No | `results` | Output directory |
 | `--publish_dir_mode` | No | `copy` | How results are published (`copy`, `symlink`, `link`) |
+| `--publish_overwrite` | No | `true` | Replace files already in `--outdir`. Nextflow's default is `false` on `-resume`, which leaves a cached step's earlier output in place |
 | `--stop_at` | No | - | Stop after a stage: `preQC`, `postQC`, `DE`, `GSEA` |
 
 ### Alignment & references

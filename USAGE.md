@@ -1104,6 +1104,22 @@ parameter tweak:
 nextflow run main.nf --input samplesheet.csv ... -profile docker -resume
 ```
 
+> **Reusing one `--outdir` across settings.** Nextflow's own default is not to
+> replace a published file on a resumed run, so a step taken from the cache
+> would leave the previous run's output in place: change `--padj_cutoff`, run
+> again, then go back with `-resume`, and the run is right while the folder
+> holds the other run's tables. The pipeline sets `overwrite` on every
+> published file so this cannot happen, at the cost of copying them again on
+> each resume. `--publish_overwrite false` takes that cost back if you resume
+> often on large BAMs and accept the risk.
+>
+> What no setting can fix is a file the new run does not produce. Change
+> `--reference_level` and the contrast is in the filename, so
+> `deseq2_results_TGFb_vs_REF.csv` stays beside the new
+> `deseq2_results_TGFb_vs_Untreated.csv`. The run warns when the folder already
+> holds different settings, and the answer is a fresh `--outdir` per setting if
+> the results are to be read as a set.
+
 ### Running on an SGE cluster (`-profile sge`)
 
 `conf/sge.config` targets the UCL Research Computing clusters. Use it alone: it
