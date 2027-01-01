@@ -3,6 +3,7 @@ include { HISAT2_BUILD         } from '../modules/local/hisat2_build'
 include { SALMON_INDEX         } from '../modules/local/salmon_index'
 include { KALLISTO_INDEX       } from '../modules/local/kallisto_index'
 include { GFFREAD              } from '../modules/local/gffread'
+include { MASK_Y               } from '../modules/local/mask_y'
 
 workflow BUILD_INDICES {
     take:
@@ -34,17 +35,28 @@ workflow BUILD_INDICES {
     def run_salmon = (aligner == 'salmon' || aligner == 'all')
     def run_kallisto = (aligner == 'kallisto' || aligner == 'all')
     
-    if (run_star) {
-        if (!params.genome_fasta || !params.gtf) error "STAR index build requires --genome_fasta and --gtf"
-        STAR_GENOME_GENERATE( file(params.genome_fasta), file(params.gtf) )
+    if (run_star || run_hisat2) {
+        if (!params.genome_fasta || !params.gtf)
+            error "STAR and HISAT2 index builds require --genome_fasta and --gtf"
+        // X and Y carry the same sequence at their ends. Left as Ensembl ships
+        // it from release 110 on, a read from there fits both chromosomes,
+        // featureCounts drops it as a multimapper, and CD99, SLC25A6 and the
+        // rest of the genes there are counted as zero. Masking Y sends those
+        // reads to the X copy. Positions do not move, so the same GTF applies.
+        //
+        // Salmon and kallisto need none of this: Salmon drops identical
+        // transcripts and keeps one copy.
+        MASK_Y( file(params.genome_fasta), file("${projectDir}/assets/mask_y.py") )
     }
-    
+
+    if (run_star) {
+        STAR_GENOME_GENERATE( MASK_Y.out.fasta, file(params.gtf), MASK_Y.out.record )
+    }
+
     if (run_hisat2) {
         // GTF is required: HISAT2_BUILD extracts splice sites and exons from it
         // to build a splice-aware index.
-        if (!params.genome_fasta || !params.gtf)
-            error "HISAT2 index build requires --genome_fasta and --gtf"
-        HISAT2_BUILD( file(params.genome_fasta), file(params.gtf) )
+        HISAT2_BUILD( MASK_Y.out.fasta, file(params.gtf), MASK_Y.out.record )
     }
     
     // ---- transcriptome for the pseudo-aligners ------------------------------
@@ -77,7 +89,7 @@ workflow BUILD_INDICES {
                      "--gtf. Nothing verifies that the two describe the same transcripts, and " +
                      "a mismatch surfaces only when a transcript-level analysis rejects it. " +
                      "Omit --transcript_fasta to cut the transcriptome from the genome instead."
-            tx_fasta = Channel.value(file(params.transcript_fasta))
+            tx_fasta = channel.value(file(params.transcript_fasta))
         }
         else {
             if (!params.genome_fasta || !params.gtf)

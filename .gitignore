@@ -34,6 +34,12 @@ working_docs/
 future_improvements.md
 to-fix.md
 
+# Google Drive sync duplicates, the "name (1).ext" copies left when a stale
+# version loses a sync race. Moved out of the tree they were cluttering on
+# 2026-12-31, each one an older draft of the file beside it. Delete the folder
+# once you have looked; the rule can go with it.
+/to_delete/
+
 # Generated or tool-local
 .claude/
 __pycache__/

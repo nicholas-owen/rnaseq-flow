@@ -5,6 +5,7 @@ process HISAT2_BUILD {
     input:
     path fasta
     path gtf      // used to build a splice-aware index, memory permitting
+    path y_record // what MASK_Y did to the regions Y shares with X
 
     output:
     path "hisat2_index", emit: index
@@ -94,6 +95,7 @@ process HISAT2_BUILD {
       echo "memory_granted_gb: ${avail_gb}"
       echo "memory_estimated_gb: ${need_gb}"
     } > hisat2_index/build_info.yml
+    cat ${y_record} >> hisat2_index/build_info.yml
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -106,6 +108,7 @@ process HISAT2_BUILD {
     mkdir hisat2_index
     touch hisat2_index/genome.1.ht2
     echo "splice_aware: stub" > hisat2_index/build_info.yml
+    cat ${y_record} >> hisat2_index/build_info.yml
     touch versions.yml
     """
 }

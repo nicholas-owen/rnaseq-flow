@@ -7,6 +7,58 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+**Human STAR and HISAT2 counts change, for the genes shared by X and Y.**
+Rebuild the index with `--build_indices` and run the samples again to get them.
+Other genomes are unaffected, and so are Salmon and kallisto runs.
+
+### Fixed
+
+- **Genes shared by X and Y were counted as zero.** The ends of X and Y carry
+  the same sequence, so a read from there fits both chromosomes, featureCounts
+  drops it as a multimapper, and the gene is counted as zero with nothing in the
+  output to say so. Ensembl masked the Y copy itself up to release 109 and
+  stopped at 110, so human STAR indexes built from 110 or later gave 0 for the
+  protein-coding genes there, CD99 (`ENSG00000002586`) and SLC25A6
+  (`ENSG00000169100`) among them, in featureCounts and in STAR's own
+  `ReadsPerGene.out.tab`.
+
+  Measured on two GRCh38 release 116 samples, before and after: CD99 goes from
+  0 to 8,584 and 6,508, SLC25A6 from 0 to 10,344 and 7,687, and 30 features in
+  all come off zero, among them VAMP7, AKAP17A, ZBED1, ASMTL, GTPBP6, DHRSX,
+  PLCXD1, PPP2R3B, IL3RA and IL9R. The Y copies stay at 0. Nothing else moves
+  by more than four reads, the largest being COL1A1 at 610,624 to 610,622.
+
+  `--build_indices` now masks those regions on a GRCh38 Y before a STAR or
+  HISAT2 index is built, so their reads count towards the X gene. Positions do
+  not move, so the same `--gtf` still applies and BAMs and bigWigs line up as
+  before. The Y copies, which Ensembl lists under IDs of their own, stay at 0.
+  Other genomes are copied unchanged: Y is recognised by its name and its
+  GRCh38 length, and a genome that is already masked is left alone.
+
+- **A Salmon index built from an uncompressed genome lost its decoys.**
+  `SALMON_INDEX` joined the transcriptome and the genome with `cat` and named
+  the result `.fa.gz`, which is only valid when both are gzipped or both are
+  plain. `GFFREAD` always gzips its transcriptome, so a plain `--genome_fasta`
+  produced a gzip member followed by text: a gzip reader takes the member and
+  discards the rest as trailing garbage, leaving a gentrome with no genome in
+  it while `decoys.txt` still named every sequence of it. Each file now gets
+  the reader its own name calls for and the gentrome is written uncompressed,
+  which costs about 2.5 GB more scratch on a human build. The step also checks
+  that every decoy reached the gentrome and fails if any did not, because a
+  decoy-free index looks healthy while mapping genomic reads onto transcripts.
+  Ensembl's downloads are gzipped, so a build that used them was unaffected.
+
+### Added
+
+- **STAR indexes now carry a `build_info.yml`, as HISAT2 indexes already did.**
+  In both, `y_shared_regions` records what was done to the regions Y shares
+  with X, and `resolveIndexBuild()` copies it into `run_manifest.json`. A human
+  run given an index that does not say is warned, and the warning names the
+  Ensembl release from `reference_metadata.json` when it can, since an index
+  from release 109 or earlier is not affected.
+- A CI stub step builds an index and asserts the marker, which nothing covered
+  before.
+
 ## [1.10.0] - 2026-12-20
 
 Adds duplication QC, UMI deduplication and rRNA removal. The alignment, counting

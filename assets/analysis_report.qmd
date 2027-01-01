@@ -3414,7 +3414,12 @@ cat("Where this run wrote everything, relative to its results directory.",
 # informative in itself. The rows that are staged into this report (the result
 # directories the sections above read) are an exception and are listed from
 # their own presence, so those rows do state what the run produced.
-aligner   <- mf("analysis", "aligner")
+#
+# --stop_at preQC ends before alignment. The aligner is still recorded, because
+# it has a default, so reading the route from it alone listed star/, rseqc/,
+# bam_to_bigwig/ and featurecounts/ for a run that made none of them.
+pre_align <- identical(mf("analysis", "stop_at"), "preQC")
+aligner   <- if (pre_align) NA_character_ else mf("analysis", "aligner")
 bam_route <- !is.na(aligner) && aligner %in% c("star", "hisat2")
 tx_route  <- !is.na(aligner) && aligner %in% c("salmon", "kallisto")
 optional  <- unlist(manifest$analysis$optional)
@@ -3470,7 +3475,9 @@ if (!identical(mf("analysis", "entry"), "count matrix")) {
 # would roughly triple a run's FASTQ storage.
 if (isTRUE(rp$umi)) {
   add("Quality control", "umi_tools",
-      if (isTRUE(rp$dedup_applied)) {
+      if (pre_align) {
+        "UMI extraction logs (no deduplication: the run stopped before alignment)"
+      } else if (isTRUE(rp$dedup_applied)) {
         "UMI extraction and deduplication logs, and the deduplicated BAM"
       } else {
         "UMI extraction logs (no deduplication on this route)"

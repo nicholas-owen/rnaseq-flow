@@ -113,6 +113,32 @@ jobs:
       - name: Build stub inputs
         run: bash tests/stub_fixtures.sh "$RUNNER_TEMP/fixtures"
 
+      # The index build had no stub test at all, which is how STAR and HISAT2
+      # came to take their genome straight from --genome_fasta, unmasked, for
+      # three releases. This runs the wiring and asserts the marker that says
+      # what was done to the regions Y shares with X: without it a later run
+      # cannot tell a masked index from one that counts CD99 as zero.
+      - name: Index build records what it did to Y
+        run: |
+          nextflow run main.nf -profile test -stub-run \
+            --build_indices \
+            --aligner      star \
+            --genome_fasta "$RUNNER_TEMP/fixtures/genome.fa.gz" \
+            --gtf          "$RUNNER_TEMP/fixtures/genome.gtf.gz" \
+            --outdir       "$RUNNER_TEMP/out_index"
+          if [ ! -f "$RUNNER_TEMP/out_index/star_index/build_info.yml" ]; then
+            echo "star_index has no build_info.yml, so a run cannot tell whether Y was masked"
+            ls -R "$RUNNER_TEMP/out_index"
+            exit 1
+          fi
+          grep -q "y_shared_regions" "$RUNNER_TEMP/out_index/star_index/build_info.yml"
+          # The masked genome is an intermediate and must not be published
+          # beside the index: on a human build that is a second copy of 3 GB.
+          if ls "$RUNNER_TEMP/out_index"/*.fa* >/dev/null 2>&1; then
+            echo "the masked genome was published beside the index"
+            exit 1
+          fi
+
       # No container engine on purpose. A stub run still containerises its task
       # if an engine is enabled, which would pull around thirty images to run
       # `mkdir` and `touch`. checkParameters() exempts stub runs from the

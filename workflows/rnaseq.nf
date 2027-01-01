@@ -456,16 +456,22 @@ def describeGeneSets(gmt) {
  * column, and a --counts run has no reads at all.
  */
 /*
- * Read the build marker HISAT2_BUILD leaves inside its index directory.
+ * Read the build marker STAR_GENOME_GENERATE and HISAT2_BUILD leave inside
+ * their index directories.
  *
- * A splice-aware index and a reduced one are indistinguishable on disk, and the
- * reduced one works: HISAT2 still aligns across junctions using its own model,
- * it is just less sensitive to novel ones. So the only record of which kind an
- * index is used to be a log warning, which has scrolled away long before anyone
- * reads the results, and is absent entirely when an index built months ago is
- * reused through --hisat2_index (B3).
+ * Two things an index cannot be asked about once it is built. A splice-aware
+ * HISAT2 index and a reduced one are indistinguishable on disk, and the reduced
+ * one works: HISAT2 still aligns across junctions using its own model, it is
+ * just less sensitive to novel ones (B3). And a human genome whose Y still
+ * carries the regions it shares with X gives zero for the genes there, which
+ * looks exactly like a gene that is not expressed.
  *
- * Returns null for any other aligner, for an index built before the marker
+ * So both are written into the index at build time: `splice_aware` by HISAT2,
+ * `y_shared_regions` by both. A log warning would have scrolled away long
+ * before anyone reads the results, and says nothing at all about an index built
+ * months ago and reused through --star_index or --hisat2_index.
+ *
+ * Returns null for a pseudo-aligner index, for one built before the marker
  * existed, and for a path that cannot be read. An absent marker is not an
  * error: most indexes in use predate it.
  */
@@ -798,8 +804,8 @@ def buildRunManifest(design, notices) {
             genome_fasta    : params.genome_fasta?.toString(),
             transcript_fasta: params.transcript_fasta?.toString(),
             index           : index?.toString(),
-            // Null for every aligner but HISAT2, and for a HISAT2 index built
-            // before this field existed. See resolveIndexBuild().
+            // Null on the pseudo-aligner routes, and for a STAR or HISAT2
+            // index built before this field existed. See resolveIndexBuild().
             index_build     : resolveIndexBuild(index),
         ],
         gene_sets: describeGeneSets(params.gmt),
@@ -873,6 +879,40 @@ workflow RNASEQ {
                   "'${workflow.userName}' with no CRediT roles. Set params.run_contributors in " +
                   "\$HOME/.nextflow/config, or pass --run_by, to claim it. " +
                   "See USAGE.md section 4.8."
+        log.warn msg
+        notices.add(msg)
+    }
+
+    // A human genome index built before v1.11.0 carries the regions Y shares
+    // with X unmasked, so CD99, SLC25A6 and the rest of the genes there are
+    // counted as zero. Nothing in the counts shows it: the gene is simply
+    // absent, which reads as "not expressed". Said here and in the report.
+    //
+    // The index records what was done in build_info.yml, so the only indexes
+    // this can warn about are ones that predate the field. An index from
+    // Ensembl 109 or earlier is not affected, because Ensembl masked Y itself
+    // until then, so the release is named when reference_metadata.json gives
+    // it rather than calling every old index wrong.
+    //
+    // Written as statements rather than one nested ternary: the strict parser
+    // does not take a '?' that starts a continuation line.
+    def genome_index = null
+    if (params.aligner == 'star')        genome_index = params.star_index
+    else if (params.aligner == 'hisat2') genome_index = params.hisat2_index
+    if (genome_index && !params.counts && params.organism == 'hsapiens' &&
+        !resolveIndexBuild(genome_index)?.y_shared_regions) {
+        def release  = ref_prov?.release?.toString()
+        def affected = "If it was built from Ensembl release 110 or later, those genes are zero."
+        if (release && release.isInteger() && (release as Integer) >= 110) {
+            affected = "The annotation beside it is Ensembl release ${release}, which does not mask them."
+        }
+        else if (release && release.isInteger()) {
+            affected = "The annotation beside it is Ensembl release ${release}, which masks them " +
+                       "itself, so this index is probably fine."
+        }
+        def msg = "This genome index does not record whether the regions Y shares with X were " +
+                  "masked. ${affected} Genes there, CD99 and SLC25A6 among them, are counted as " +
+                  "zero when they are not masked. Rebuild the index with --build_indices to fix it."
         log.warn msg
         notices.add(msg)
     }

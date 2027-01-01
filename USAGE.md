@@ -235,6 +235,16 @@ from; delete it and that is unrecoverable.
 
 Builds the index for one aligner, or all four at once with `--aligner all`.
 
+> **Human STAR and HISAT2 indexes mask the regions Y shares with X.** The ends
+> of the two chromosomes carry the same sequence, so without masking a read
+> from there fits both, featureCounts drops it as a multimapper, and the genes
+> there, CD99 and SLC25A6 among them, come out as zero. Ensembl did this itself
+> until release 109 and stopped at 110. The pipeline now does it, so those reads
+> count towards the X copy; the Y copies, which have gene IDs of their own,
+> always show 0. Positions do not move, so the same `--gtf` applies. Rebuild any
+> human index made before v1.11.0 from release 110 or later. Salmon and kallisto
+> are unaffected, because Salmon drops identical transcripts and keeps one copy.
+
 ```bash
 # STAR (needs genome FASTA + GTF)
 nextflow run main.nf --build_indices --aligner star \
