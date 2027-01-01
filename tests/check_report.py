@@ -243,6 +243,24 @@ def main():
             for line in err:
                 print(f"          {line}")
 
+        # The scripts themselves, not only the report's chunks. They were
+        # scanned for non-ASCII above and never parsed, so a syntax error in
+        # assets/deseq2.R reached a run and failed the step that used it,
+        # minutes in, with an R parse error and nothing said here.
+        scripts = sorted(f for f in os.listdir(R_SCRIPTS) if f.endswith(".R"))
+        unparsed = []
+        for f in scripts:
+            p = os.path.join(R_SCRIPTS, f).replace("\\", "/")
+            r = subprocess.run([rscript, "-e", f'invisible(parse("{p}"))'],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                unparsed.append((f, r.stderr.strip().splitlines()[:3]))
+        report(f"all {len(scripts)} R scripts parse", not unparsed)
+        for f, err in unparsed:
+            print(f"        {f}")
+            for line in err:
+                print(f"          {line}")
+
     # ---- 3. raw-html balance ----------------------------------------------
     print("\nraw HTML block")
     html = "".join(raw)

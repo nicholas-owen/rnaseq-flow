@@ -9,6 +9,27 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **DESeq2 stopped on shallow data, after it had done the work.** `vst()` fits
+  its dispersion trend on a subsample of 1000 genes and errors with "less than
+  'nsub' rows with mean normalized count > 5" when there are not that many to
+  draw from. The call sits after `DESeq()`, so a run that had finished its
+  differential testing lost the lot to a missing PCA. Reached in scrnaseq-flow
+  on a cell type with about 600 such genes, and within reach of any shallow
+  library, small test set or gene-poor organism.
+
+  `assets/deseq2.R` now counts the genes first and falls back to
+  `varianceStabilizingTransformation()`, which uses every gene and is what
+  DESeq2's own error recommends, with a note in the task log naming the count.
+  The test matches DESeq2's, so `vst()` still runs wherever it can and an
+  ordinary run is unchanged. Verified in the DESeq2 image on a 1,100-gene set
+  with 900 above the threshold, where `vst()` errors and the fallback returns a
+  finite `DESeqTransform`, and on a 1,700-gene set that takes `vst()` as
+  before. The report's "vst" labelling stays accurate either way: `vst()` is
+  DESeq2's own fast wrapper around the same transformation.
+
+  `tests/check_report.py` now parses every `assets/*.R`, not only the report's
+  chunks. A syntax error in one of those scripts used to reach a run.
+
 - **The RO-Crate listed some files twice.** RO-Crate allows one entity per
   `@id`. A file that is both a parameter and an input of a step was listed
   twice by nf-prov, once carrying its `name` and once carrying "Input file

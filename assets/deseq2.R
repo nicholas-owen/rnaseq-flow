@@ -778,7 +778,30 @@ write_repro_script <- function(file, description, libraries = character(0),
 }
 
 # Variance Stabilizing Transformation for PCA/Heatmap
-vsd <- vst(dds, blind = FALSE)
+#
+# vst() fits its dispersion trend on a subsample of nsub = 1000 genes and stops
+# with "less than 'nsub' rows with mean normalized count > 5" when there are
+# not that many to draw from, recommending varianceStabilizingTransformation()
+# instead. That is the whole of its advice, so take it rather than fail: the
+# error lands after DESeq() has already run, so a shallow run would lose its
+# differential expression results to a missing PCA.
+#
+# Reached in scrnaseq-flow on a cell type with about 600 such genes, and within
+# reach of any shallow library, small test set or gene-poor organism.
+# varianceStabilizingTransformation() does the same job using every gene rather
+# than a sample of 1000, which is slower and on this data the only option.
+#
+# The count matches DESeq2's own test, so vst() still runs on every dataset
+# that can take it and nothing changes for an ordinary run.
+n_above_5 <- sum(rowMeans(counts(dds, normalized = TRUE)) > 5)
+if (n_above_5 >= 1000) {
+  vsd <- vst(dds, blind = FALSE)
+} else {
+  message("NOTE: ", n_above_5, " genes have a mean normalised count above 5, fewer than the ",
+          "1000 vst() fits its trend on, so the PCA and heatmap use ",
+          "varianceStabilizingTransformation() over all ", nrow(dds), " genes instead.")
+  vsd <- varianceStabilizingTransformation(dds, blind = FALSE)
+}
 
 # PCA. The plot is built by a function rather than inline so that the same code
 # can be inlined into reproduce/pca_plot.R -- the published figure and the
