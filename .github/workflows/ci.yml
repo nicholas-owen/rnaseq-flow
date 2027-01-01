@@ -337,6 +337,37 @@ jobs:
             exit 1
           }
 
+      # RO-Crate allows one entity per @id. nf-prov lists a file that is both a
+      # parameter and a step input twice, once with its name and once with
+      # "Input file specified by params.<name>", and references it twice from
+      # the root and from the run's CreateAction. A strict reader may refuse the
+      # crate or drop one of the pair. CrateEnricher merges them; this is the
+      # check that it still does. Reads the crate the previous step produced.
+      - name: The RO-Crate lists every entity once
+        run: |
+          crate="$RUNNER_TEMP/out_validate/ro-crate-metadata.json"
+          test -f "$crate" || { echo "no crate at $crate"; exit 1; }
+          python3 - "$crate" <<'PY'
+          import collections, json, sys
+          graph = json.load(open(sys.argv[1]))["@graph"]
+          dups = {i: n for i, n in collections.Counter(e.get("@id") for e in graph).items() if n > 1}
+          repeats = []
+          for e in graph:
+              for key, value in e.items():
+                  if isinstance(value, list) and value and all(
+                          isinstance(x, dict) and "@id" in x for x in value):
+                      seen = collections.Counter(x["@id"] for x in value)
+                      repeats += [f'{e.get("@id")} -> {key} -> {i}'
+                                  for i, n in seen.items() if n > 1]
+          for i, n in dups.items():
+              print(f"entity listed {n} times: {i}")
+          for r in repeats:
+              print(f"reference repeated: {r}")
+          if dups or repeats:
+              sys.exit(1)
+          print(f"ok: {len(graph)} entities, each listed once")
+          PY
+
       # --umi with no pattern reaches umi_tools extract's own usage message
       # after the containers are pulled. Refusing by name up front is the
       # difference between a two-second error and a two-minute one.

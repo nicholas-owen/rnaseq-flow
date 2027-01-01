@@ -9,6 +9,28 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The RO-Crate listed some files twice.** RO-Crate allows one entity per
+  `@id`. A file that is both a parameter and an input of a step was listed
+  twice by nf-prov, once carrying its `name` and once carrying "Input file
+  specified by params.<name>", and referenced twice from the root's `hasPart`
+  and from the run's `CreateAction`. On the yeast cohort that was the
+  samplesheet, the GTF and the transcript FASTA: 552 entities where 549 were
+  meant, and nine repeated listings in all. A strict reader may refuse such a
+  crate or drop one of each pair.
+
+  `CrateEnricher` now merges entities that share an `@id`, keeping the first
+  one's place and taking the union of their properties, and drops repeated
+  references from every list. Where both entries carry one property with
+  different values the first wins and the run summary says how many such
+  conflicts there were, rather than passing over them. The merge runs before
+  the enricher indexes the graph, which mattered more than the duplicate
+  listing did: that index keeps one entry per `@id`, so every pass after it
+  edited one of the pair and left the other with no checksum and no
+  externalisation. It runs again at the end, because rewriting an `@id` can
+  make two entities collide.
+
+  A CI step fails the build if any entity or reference is listed twice.
+
 - **`--validate_only` destroyed the record of a finished run in the same
   `--outdir`.** The flag answers "is my samplesheet right?" and runs nothing,
   but the launch still completes, so everything written on completion under a
