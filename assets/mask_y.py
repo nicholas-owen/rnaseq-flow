@@ -28,13 +28,18 @@ def mask(lines):
     # Every line but the last has to be the same length, or the width taken below
     # would rewrite the chromosome at the wrong one. Refusing beats returning a
     # genome that looks masked and is not.
-    if len(widths) != 1:
+    #
+    # An empty set is the one-line case, where there is no line but the last and
+    # so nothing to disagree. `> 1` rather than `!= 1` lets that through, and the
+    # width falls back to the whole sequence, so a Y that arrived on one line
+    # leaves on one line.
+    if len(widths) > 1:
         return lines, "not masked, because the FASTA line width varies"
     if all(seq.count(b"N", a - 1, b) == b - a + 1 for a, b in SHARED):
         return lines, "already masked in the genome supplied"
     for a, b in SHARED:
         seq[a - 1:b] = b"N" * (b - a + 1)
-    width = widths.pop()
+    width = widths.pop() if widths else len(seq)
     return [bytes(seq[i:i + width]) + b"\n" for i in range(0, len(seq), width)], "masked"
 
 
