@@ -1053,16 +1053,27 @@ each build needs.
 
 | Path | Built by | What it is |
 |---|---|---|
-| `star_index/` | `--aligner star` | STAR genome directory (`SA`, `SAindex`, `Genome`, `sjdbList.out.tab` and the rest). Built with `--sjdbGTFfile`, so the annotation's junctions are in it |
+| `star_index/` | `--aligner star` | STAR genome directory (`SA`, `SAindex`, `Genome`, `sjdbList.out.tab` and the rest), plus `build_info.yml`. Built with `--sjdbGTFfile`, so the annotation's junctions are in it |
 | `hisat2_index/` | `--aligner hisat2` | `genome.1.ht2` to `genome.8.ht2`, plus `build_info.yml` |
 | `salmon_index/` | `--aligner salmon` | Decoy-aware index: the transcriptome indexed with the genome's sequence names as decoys |
 | `kallisto_index` | `--aligner kallisto` | A single file, not a directory. `--kallisto_index` takes the file path |
 | `transcripts.fa.gz` | `--aligner salmon`, `kallisto` or `all` | The transcriptome `gffread` cut from `--genome_fasta` and `--gtf`, written beside the index it fed. Keep it. `--isoform_switch` needs a transcript FASTA at run time and it has to be this one, since the index was built from it |
 
-**`hisat2_index/build_info.yml`** records which kind of index you got. Four
-fields: `splice_aware`, `true` or `false`; `annotation`, the GTF file name, or
-`not used`; and `memory_granted_gb` beside `memory_estimated_gb`, the two
-numbers that decided it.
+**`build_info.yml`** records what kind of index you got. Both genome indexes
+carry one, and a run copies it into `pipeline_info/run_manifest.json` as
+`references.index_build`.
+
+`y_shared_regions` is in both, and says what was done to the regions Y shares
+with X: `masked`, `already masked in the genome supplied`, `no Y chromosome`,
+or a reason it was left alone. It matters because an unmasked human Y makes
+featureCounts count CD99, SLC25A6 and the other genes there as zero, which
+looks exactly like a gene that is not expressed. A human run whose index does
+not carry the field at all is warned, since it predates the fix.
+
+`hisat2_index/build_info.yml` has four more fields: `splice_aware`, `true` or
+`false`; `annotation`, the GTF file name, or `not used`; and
+`memory_granted_gb` beside `memory_estimated_gb`, the two numbers that decided
+it.
 
 `hisat2-build --ss --exon` needs memory in proportion to the splice graph, of
 the order of 200 GB for human. Given less, `HISAT2_BUILD` drops those two flags

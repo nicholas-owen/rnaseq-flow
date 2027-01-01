@@ -475,6 +475,11 @@ Both off by default. See
   unusual species, download references manually and pass them directly.
 - `--ctat_lib` must point to an already-extracted CTAT genome library
   directory (the pipeline does not untar archives).
+- Human STAR and HISAT2 indexes built **before v1.11.0** from Ensembl release
+  110 or later count the genes shared by X and Y, such as CD99 and SLC25A6, as
+  zero: the two chromosomes carry the same sequence there, so featureCounts
+  drops those reads as multimappers. `--build_indices` now masks the Y copy;
+  rebuild any older human index. Salmon and kallisto are unaffected.
 
 ---
 

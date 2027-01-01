@@ -9,8 +9,9 @@
 #
 # Usage: bash tests/stub_fixtures.sh <dir>
 #
-# Writes <dir>/samplesheet.csv, <dir>/genome.gtf.gz, <dir>/transcripts.fa.gz,
-# <dir>/rrna.fasta, <dir>/star_index/, <dir>/hisat2_index/, <dir>/salmon_index/
+# Writes <dir>/samplesheet.csv, <dir>/genome.gtf.gz, <dir>/genome.fa.gz,
+# <dir>/transcripts.fa.gz, <dir>/rrna.fasta, <dir>/star_index/,
+# <dir>/hisat2_index/, <dir>/salmon_index/
 # and eight empty FASTQ files under <dir>/reads/.
 #
 # Conditions are REF and TREAT. Both are valid R names, which the samplesheet
@@ -45,6 +46,9 @@ mkdir -p "$DEST/reads" "$DEST/star_index" "$DEST/salmon_index" "$DEST/hisat2_ind
 # --rrna_fasta and the path check refuses one that does not exist, so a stub
 # test of the SortMeRNA step needs a file here even though nothing reads it.
 : > "$DEST/rrna.fasta"
+# For --build_indices. The stub of MASK_Y never reads it, but Nextflow stages
+# --genome_fasta, so the file has to exist for the index-build route to run.
+: > "$DEST/genome.fa.gz"
 
 printf 'sample,R1,R2,condition\n' > "$DEST/samplesheet.csv"
 for sample in ctrl_rep1 ctrl_rep2 treat_rep1 treat_rep2; do

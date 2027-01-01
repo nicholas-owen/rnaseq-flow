@@ -753,8 +753,10 @@ const HELPERS = [
     entry: '--build_indices',
     note: 'Takes one aligner name or all. Also a separate run. The transcript FASTA is published as transcripts.fa.gz beside the index, so the index and the annotation always describe the same transcript set.',
     rows: [
-      { chain: [['genome FASTA + GTF', 'in'], ['STAR_GENOME_GENERATE', 'proc'], ['star_index', 'out']] },
-      { chain: [['genome FASTA + GTF', 'in'], ['HISAT2_BUILD', 'proc'], ['hisat2_index', 'out']] },
+      { chain: [['genome FASTA', 'in'], ['MASK_Y', 'proc'], ['genome, Y masked', 'out']],
+        note: 'the regions Y shares with X, so their genes count towards X' },
+      { chain: [['genome, Y masked + GTF', 'in'], ['STAR_GENOME_GENERATE', 'proc'], ['star_index', 'out']] },
+      { chain: [['genome, Y masked + GTF', 'in'], ['HISAT2_BUILD', 'proc'], ['hisat2_index', 'out']] },
       { chain: [['genome FASTA + GTF', 'in'], ['GFFREAD', 'proc'], ['transcript FASTA', 'out']],
         dashed: true, note: 'skipped if --transcript_fasta is given' },
       { chain: [['transcript FASTA + genome FASTA', 'in'], ['SALMON_INDEX', 'proc'], ['salmon_index', 'out']] },

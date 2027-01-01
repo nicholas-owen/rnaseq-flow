@@ -5,6 +5,7 @@ process STAR_GENOME_GENERATE {
     input:
     path fasta
     path gtf
+    path y_record     // what MASK_Y did to the regions Y shares with X
 
     output:
     path "star_index"  , emit: index
@@ -51,6 +52,10 @@ process STAR_GENOME_GENERATE {
         --runThreadN $task.cpus \\
         $args
 
+    # Inside the index, so a run months later can say which kind it was given.
+    # workflows/rnaseq.nf reads it back through resolveIndexBuild().
+    cp ${y_record} star_index/build_info.yml
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         star: \$(STAR --version | sed -e "s/STAR_//g")
@@ -61,6 +66,7 @@ process STAR_GENOME_GENERATE {
     """
     mkdir star_index
     touch star_index/SAindex
+    cp ${y_record} star_index/build_info.yml
     touch versions.yml
     """
 }
