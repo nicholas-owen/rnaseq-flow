@@ -917,6 +917,50 @@ workflow RNASEQ {
         notices.add(msg)
     }
 
+    // An --outdir that already holds a run made with different settings.
+    //
+    // publishDir now sets overwrite (conf/modules.config), so a file this run
+    // produces replaces the one there. What it cannot touch is a file this run
+    // does not produce: change --reference_level and the contrast is in the
+    // filename, so deseq2_results_TGFb_vs_REF.csv stays beside the new
+    // deseq2_results_TGFb_vs_Untreated.csv with nothing marking it dead. The
+    // same goes for a dropped contrast, or a figure a different threshold no
+    // longer yields.
+    //
+    // The previous run's manifest is still on disk here: this one is written
+    // at the end. Comparing the two costs nothing and names what changed.
+    def prior = file("${params.tracedir}/run_manifest.json")
+    if (prior.exists()) {
+        def earlier = null
+        try {
+            earlier = new groovy.json.JsonSlurper().parse(prior)?.analysis
+        }
+        catch (Exception e) {
+            log.debug "Could not read the previous run manifest: ${e.message}"
+        }
+        if (earlier) {
+            // params.counts rather than from_counts, which is declared below.
+            def now = [
+                aligner        : params.counts != null ? null : params.aligner,
+                reference_level: params.reference_level?.toString(),
+                padj_cutoff    : params.padj_cutoff as Double,
+                lfc_cutoff     : params.lfc_cutoff as Double,
+                organism       : params.organism,
+            ]
+            def changed = now.findAll { k, v -> earlier[k] != null && earlier[k] != v }
+                             .collect { k, v -> "${k} ${earlier[k]} -> ${v}" }
+            if (changed) {
+                def msg = "This --outdir already holds a run with different settings " +
+                          "(${changed.join('; ')}). Files this run writes are replaced, but " +
+                          "files only the earlier run produced, a contrast named in a filename " +
+                          "above all, stay behind with nothing to mark them stale. Use a new " +
+                          "--outdir, or clear this one, if the results are to be read as a set."
+                log.warn msg
+                notices.add(msg)
+            }
+        }
+    }
+
     // Result directories fed to the Quarto analysis report. Each defaults to an
     // empty list and is reassigned to the real channel if that stage runs, so
     // the report renders whichever sections have data.

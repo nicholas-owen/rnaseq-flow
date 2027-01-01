@@ -504,6 +504,21 @@ genome aligners (STAR/HISAT2): each sample's verdict is written to
 `results/rseqc/<sample>.strandedness.txt` and applied to its featureCounts run.
 Set `--strandedness` explicitly only to override the inference.
 
+> **An unstranded library costs you overlapping genes.** featureCounts discards
+> a read that fits two annotated genes, and without a strand to separate them an
+> antisense neighbour counts as a second gene. Measured on two unstranded human
+> samples: 6.7% of reads dropped as ambiguous and another 23 to 30% as
+> multi-mapping, 1,719 genes (11.9% of those expressed) at under half of
+> Salmon's count, and 247 reading zero where Salmon had 20 or more. MALAT1 is
+> the clearest case, 2 against 24,546, with the antisense TALAM1 across it. The
+> reverse-stranded yeast cohort dropped 0.38% by the same measure.
+>
+> Nothing in `--strandedness` fixes this: `auto` reports what the library is. If
+> the reads are unstranded and overlapping loci matter to the result, quantify
+> with Salmon or Kallisto, which apportion such reads instead of dropping them.
+> The cost runs the other way on genes under about 500 bp, where Salmon divides
+> by an effective length near the fragment length.
+
 **Salmon** auto-detects library type internally (`--libType A`), so it needs no
 setting and `--strandedness` reaches nothing on that route. Setting one anyway
 is not an error, but the pipeline warns and records a notice, because a flag
@@ -1095,7 +1110,7 @@ whether the UMIs were worth including in the prep.
 | `-profile conda` | Create per-process Conda environments |
 | `-profile sge` | Submit to an SGE cluster (UCL Myriad/Kathleen/Young), with Singularity |
 | `-profile slurm` | Submit to a Slurm cluster, any site, with Singularity ([below](#running-on-a-slurm-cluster--profile-slurm)) |
-| `-profile tre` | Air-gapped running: disables Wave, pins every image to the offline bundle ([below](#running-without-internet-access-tre--air-gapped)) |
+| `-profile tre` | Air-gapped running: takes every image from the offline bundle ([below](#running-without-internet-access-tre--air-gapped)) |
 
 Add `-resume` to continue from cached results after an interruption or a
 parameter tweak:
@@ -1103,6 +1118,22 @@ parameter tweak:
 ```bash
 nextflow run main.nf --input samplesheet.csv ... -profile docker -resume
 ```
+
+> **Reusing one `--outdir` across settings.** Nextflow's own default is not to
+> replace a published file on a resumed run, so a step taken from the cache
+> would leave the previous run's output in place: change `--padj_cutoff`, run
+> again, then go back with `-resume`, and the run is right while the folder
+> holds the other run's tables. The pipeline sets `overwrite` on every
+> published file so this cannot happen, at the cost of copying them again on
+> each resume. `--publish_overwrite false` takes that cost back if you resume
+> often on large BAMs and accept the risk.
+>
+> What no setting can fix is a file the new run does not produce. Change
+> `--reference_level` and the contrast is in the filename, so
+> `deseq2_results_TGFb_vs_REF.csv` stays beside the new
+> `deseq2_results_TGFb_vs_Untreated.csv`. The run warns when the folder already
+> holds different settings, and the answer is a fresh `--outdir` per setting if
+> the results are to be read as a set.
 
 ### Running on an SGE cluster (`-profile sge`)
 
@@ -1139,8 +1170,9 @@ points the Apptainer cache and temp directory at `$HOME/Scratch`.
   its own memory resource (`h_vmem`/`virtual_free`) alongside `-l mem=`. If the
   cluster rejects that as an unknown resource, set
   `executor.perJobMemLimit = true` or drop the extra directive.
-- **Wave** builds containers for the Conda-declared processes and needs outbound
-  HTTPS from the submit host.
+- **Outbound HTTPS from the submit host** is needed once per image, to pull it.
+  Apptainer writes each into the cache directory the profile sets and reuses it
+  after that.
 
 #### Building a HISAT2 index under `-profile sge`
 
@@ -1266,9 +1298,8 @@ Everything else comes from `conf/base.config` and is capped by `--max_cpus`,
   cores or less memory in `conf/base.config`. Do not switch to `--mem-per-cpu`:
   Slurm refuses it alongside `--mem`, which Nextflow always emits for a process
   that declares memory.
-- **Wave** builds containers for the Conda-declared processes and needs outbound
-  HTTPS from the submit host. Without it, use `-profile tre,slurm` and the
-  offline bundle.
+- **Outbound HTTPS from the submit host** is needed once per image, to pull it.
+  Without it, use `-profile tre,slurm` and the offline bundle.
 
 #### Building a HISAT2 index under `-profile slurm`
 
@@ -1308,10 +1339,9 @@ process.queue    = 'normal'
 ### Running without internet access (TRE / air-gapped)
 
 Trusted Research Environments, secure enclaves and air-gapped HPC block outbound
-network access, and the pipeline will not run there as configured: **Wave
-provisions several containers on the fly by contacting an external service at run
-time.** Nothing about that can be tuned: it has to be switched off, and every
-image supplied locally.
+network access, so every image has to be supplied locally: a run pulls 31 of
+them from quay.io and Seqera's public registry, and a blocked pull stops the
+step that needed it.
 
 > **The nf-prov plugin is a second thing to stage.** The RO-Crate is written on
 > every run (§4.8), so Nextflow resolves `nf-prov@1.7.0` on every run and
@@ -1378,10 +1408,10 @@ nextflow run main.nf -c $NXF_SINGULARITY_CACHEDIR/tre.config \
     --outdir results
 ```
 
-The `tre` profile disables Wave and pins the eight Conda-declared processes
-(DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR, GSEA, gProfiler,
-`--download_gmt`, and the Quarto report) to the images in the bundle. Combine it
-with whichever executor profile you need: `tre,sge` above, `tre,slurm` on a
+The `tre` profile turns Singularity on and Wave off. Each image in the bundle
+carries the name Nextflow looks for in `NXF_SINGULARITY_CACHEDIR`, so a run
+finds all 31 without being told about any of them. Combine it with whichever
+executor profile you need: `tre,sge` above, `tre,slurm` on a
 Slurm cluster, or `tre` alone for a local run.
 
 Verify the download before transferring it, since a truncated file this size
@@ -1413,17 +1443,27 @@ sha256sum -c rnaseq-flow-1.10.0-singularity.tar.sha256
 - **Do not use `-profile conda` in a TRE.** It resolves and installs
   environments at run time, which needs both Conda and reachable channels. The
   containers exist precisely to avoid that.
-- **The bundle is the only way to re-run a release's exact software.** Outside
-  it, the eight Conda-declared processes are built by Wave at run time from
-  their Conda specs, under a URL that is per-run and cannot be pulled again.
-  `wave.freeze` is deliberately not set, so those images are never pushed to a
-  registry and nothing pins them by digest. A run from 2026 and the same command
-  in 2028 will therefore resolve whatever the Conda channels hold then, and the
-  two are not guaranteed to be identical. Everything else is pinned: the other
-  29 processes name a fixed biocontainer tag, and `versions.yml` records the
-  version each tool actually reported, so a result states the software that
-  produced it even where it cannot recreate it. If you need a release to stay
-  re-runnable, keep its Singularity bundle.
+- **Every process names a fixed image, so a release stays re-runnable without
+  the bundle.** Of the 31 images, 23 are biocontainer tags. The eight processes
+  with no biocontainer to name (DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR, GSEA, gProfiler,
+  `--download_gmt` and the Quarto report) name an image built from their Conda
+  spec and frozen in Seqera's public registry, which does not expire and cannot
+  change underneath. Until 1 January 2027 those eight were built at run time
+  instead, under a URL that was per-run and could not be pulled again, so the
+  bundle was the only way back to a release's software. `versions.yml` still
+  records the version each tool reported. The bundle is now for running without
+  a network rather than for reproducing a release.
+
+- **Salmon does not reproduce its own numbers exactly.** Two runs of one command
+  on the same index and reads assigned the same 744,483 reads in the yeast
+  cohort, while effective lengths moved on 6,832 of 6,843 transcripts by up to
+  0.168 bases, and 171 of 6,844 gene counts by a read or two. The differential
+  expression tables inherit that, so they are not byte-identical between runs.
+  Salmon 1.10.1 has no seed for this: the online phase updates its fragment
+  length and bias models from whichever thread reaches a fragment first, and
+  `--threads 1` is the only way to pin it. Salmon 2.6.0 made deterministic
+  quantification the default, which is where this goes when the pipeline takes
+  that version.
 
 If your environment has an internal container registry (Harbor, Artifactory,
 Nexus) rather than a shared filesystem, push the bundle's images there and

@@ -1,7 +1,12 @@
 process DTU {
     label 'process_high'
-    // tximport + DEXSeq, provisioned on the fly by Nextflow Wave from the Conda
-    // packages below (no fixed container image required).
+    // tximport and DEXSeq. No biocontainer carries both, so the image is built
+    // from the conda packages below.
+    // Frozen image, built by Wave from the conda line under it. Frozen means it
+    // stays pullable and its contents cannot change. Edit the spec and this
+    // address is stale: scripts/freeze_images.sh mints the new one. The conda
+    // line is what -profile conda resolves. See the wave block in nextflow.config.
+    container 'community.wave.seqera.io/library/r-base_bioconductor-dexseq_bioconductor-tximport:6d65587baf770b94'
     conda 'conda-forge::r-base=4.5.3 bioconda::bioconductor-dexseq=1.56.0 bioconda::bioconductor-tximport=1.38.2'
 
     input:

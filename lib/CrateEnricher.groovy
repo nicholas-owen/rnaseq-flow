@@ -67,6 +67,9 @@ class CrateEnricher {
         def manifestFile = new File(manifestPath)
         def manifest = manifestFile.exists() ? new JsonSlurper().parse(manifestFile) : [:]
         def graph = doc['@graph']
+        // Before the index below, which keeps one entry per @id and would
+        // otherwise leave a duplicate's twin untouched by every pass here.
+        def dupFirst = mergeDuplicates(doc, graph)
         def byId = [:]
         graph.each { e -> byId[e['@id']] = e }
 
@@ -98,13 +101,24 @@ class CrateEnricher {
         int people = addPeople(graph, byId, root, attribution)
         boolean project = addProject(graph, byId, root, manifest['project'])
 
+        // Again, because rewriteId() rewrites any @id in the document, so a
+        // pass above can give two entities the same id, or put the same
+        // reference in one list twice.
+        def dupLast = mergeDuplicates(doc, graph)
+        int dupMerged = dupFirst[0] + dupLast[0]
+        int dupRefs = dupFirst[1] + dupLast[1]
+        int dupConflicts = dupFirst[2] + dupLast[2]
+
         crateFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(doc)) + '\n', 'UTF-8')
 
         return "RO-Crate: ${graph.size()} entities, ${hashed} files hashed, " +
                "${expanded[0]} result folders expanded (${expanded[1]} files), " +
                "${people} contributor(s)${project ? ', project' : ''}" +
                (freed[0] ? ", ${freed[0]} input copies removed (${mib(freed[1])})" : '') +
-               (moved ? ", ${moved} workflow files moved to ${WORKFLOW_DIR}/" : '')
+               (moved ? ", ${moved} workflow files moved to ${WORKFLOW_DIR}/" : '') +
+               (dupMerged ? ", ${dupMerged} duplicate entities merged" : '') +
+               (dupRefs ? ", ${dupRefs} repeated references dropped" : '') +
+               (dupConflicts ? ", ${dupConflicts} property conflicts kept as the first value" : '')
     }
 
     // ---- crate helpers -----------------------------------------------------
@@ -171,6 +185,95 @@ class CrateEnricher {
     private static List typesOf(e) {
         def t = e['@type']
         return (t instanceof List) ? t : [t]
+    }
+
+    /**
+     * One entity per @id, and one reference per list.
+     *
+     * A file that is both a parameter and an input of a step is listed twice by
+     * nf-prov: once carrying its name, once carrying "Input file specified by
+     * params.<name>". RO-Crate allows one entity per @id, so a strict reader
+     * may refuse the crate or drop one of the two. Measured on the yeast
+     * cohort, where the samplesheet, the GTF and the transcript FASTA were each
+     * listed twice, and each referenced twice from the root's hasPart and from
+     * the run's CreateAction.
+     *
+     * It also matters inside this class. enrich() indexes the graph by @id, and
+     * the later entry wins, so with a duplicate present every pass after it
+     * edited one of the pair and left the other as nf-prov wrote it, with no
+     * checksum and no externalisation.
+     *
+     * Properties merge into the first entry, which keeps its place in the
+     * graph. Where both carry one property with different values the first
+     * wins, except @type, where the two are combined. Those are counted rather
+     * than passed over in silence: a conflict means an assumption here is
+     * wrong, and the count is reported with the rest of the summary.
+     *
+     * Returns [entities merged, lists that lost a repeated reference,
+     * property conflicts].
+     */
+    private static List mergeDuplicates(doc, List graph) {
+        def seen = [:]
+        def kept = []
+        int merged = 0
+        int conflicts = 0
+        graph.each { e ->
+            def id = e['@id']
+            def first = seen[id]
+            if (first == null) {
+                seen[id] = e
+                kept << e
+                return
+            }
+            merged++
+            e.each { k, v ->
+                if (k == '@id') return
+                if (!first.containsKey(k)) { first[k] = v; return }
+                if (first[k] == v) return
+                if (k == '@type') { first[k] = (typesOf(first) + typesOf(e)).unique(); return }
+                conflicts++
+            }
+        }
+        if (merged) {
+            graph.clear()
+            graph.addAll(kept)
+        }
+        return [merged, dedupeReferences(doc), conflicts]
+    }
+
+    /**
+     * Drop repeated references from every list in the document, keeping the
+     * first of each and the order of the rest.
+     *
+     * Only lists whose every member is a bare {"@id": "..."} are touched, which
+     * is what a reference list looks like. A list of values, or of entities
+     * written inline, is left alone.
+     *
+     * Returns how many lists changed.
+     */
+    private static int dedupeReferences(node) {
+        int trimmed = 0
+        if (node instanceof Map) {
+            node.each { k, v -> trimmed += dedupeReferences(v) }
+        }
+        else if (node instanceof List) {
+            boolean allRefs = !node.isEmpty() &&
+                              node.every { it instanceof Map && it.size() == 1 && it['@id'] != null }
+            if (allRefs) {
+                def ids = new LinkedHashSet()
+                def out = []
+                node.each { r -> if (ids.add(r['@id'])) out << r }
+                if (out.size() != node.size()) {
+                    node.clear()
+                    node.addAll(out)
+                    trimmed++
+                }
+            }
+            else {
+                node.each { trimmed += dedupeReferences(it) }
+            }
+        }
+        return trimmed
     }
 
     /**

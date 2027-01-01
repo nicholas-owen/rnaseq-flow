@@ -124,8 +124,7 @@ Combine them with a comma. The engine and the environment are separate choices:
 -profile tre,slurm              # air-gapped Slurm cluster
 ```
 
-> **No internet access?** Several containers are provisioned at run time by
-> Nextflow Wave, which contacts an external service, so the pipeline does not run
+> **No internet access?** A run pulls 31 container images, so it does not work
 > as-is in a TRE or air-gapped environment. A complete offline container bundle
 > is published on Zenodo
 > ([doi.org/10.5281/zenodo.21880328](https://doi.org/10.5281/zenodo.21880328),
@@ -339,6 +338,7 @@ silently ignored.
 | `--counts` | No | - | Pre-computed gene count matrix; enters at differential expression, skipping QC/alignment. Requires `--input` and `--gtf` |
 | `--outdir` | No | `results` | Output directory |
 | `--publish_dir_mode` | No | `copy` | How results are published (`copy`, `symlink`, `link`) |
+| `--publish_overwrite` | No | `true` | Replace files already in `--outdir`. Nextflow's default is `false` on `-resume`, which leaves a cached step's earlier output in place |
 | `--stop_at` | No | - | Stop after a stage: `preQC`, `postQC`, `DE`, `GSEA` |
 
 ### Alignment & references
@@ -441,6 +441,28 @@ Both off by default. See
 > (DESeq2 uses the transcript-length offset for accurate normalisation). The
 > tximport path needs `--gtf` for the transcript-to-gene map.
 
+> **The two gene matrices are not the same measurement**, and on an overlapping
+> gene they can differ by everything. featureCounts discards a read that fits
+> two annotated genes; Salmon and Kallisto apportion it. On the two unstranded
+> human samples of GSE151251, featureCounts dropped 6.7% of reads as ambiguous
+> and 23 to 30% as multi-mapping, and 1,719 genes, 11.9% of those expressed,
+> came out under half of what Salmon gave them. 247 read zero while Salmon had
+> 20 or more: WDR83OS is 0 against 1,174, CDC42 64 against 2,439, PFDN5 88
+> against 3,343. Three quarters of the affected genes sit under a same-strand
+> annotation, against 42% of expressed genes generally.
+>
+> Two things decide how much this costs you. A **stranded** library loses far
+> less, because an antisense neighbour stops making a read ambiguous: the
+> reverse-stranded yeast cohort dropped 0.38%, against 6.7% here. And on **short
+> genes the disagreement reverses**, since Salmon divides by an effective length
+> that approaches the fragment length.
+>
+> So prefer Salmon or Kallisto for the gene matrix when overlapping loci or
+> paralogues matter to the result, which is also what nf-core/rnaseq does, and
+> treat a gene reading zero on a featureCounts route as a question rather than
+> an answer. Salmon is not simply right either: it will apportion residual rRNA
+> onto a repeat annotation that featureCounts discards.
+
 ---
 
 ## Documentation
@@ -480,6 +502,17 @@ Both off by default. See
   zero: the two chromosomes carry the same sequence there, so featureCounts
   drops those reads as multimappers. `--build_indices` now masks the Y copy;
   rebuild any older human index. Salmon and kallisto are unaffected.
+
+- A **featureCounts gene matrix under-reports overlapping genes**, and on an
+  unstranded library it does so heavily. Measured on two unstranded human
+  samples: 6.7% of reads dropped as ambiguous, 1,719 genes (11.9% of those
+  expressed) under half of Salmon's count for them, and 247 reading zero while
+  Salmon had 20 or more. Three quarters of those genes sit under a same-strand
+  annotation. A stranded library loses far less, 0.38% on the reverse-stranded
+  yeast cohort, and the disagreement reverses on genes under about 500 bp,
+  where Salmon's effective-length divisor dominates. Use Salmon or Kallisto for
+  the gene matrix where overlapping loci matter; neither route is right about a
+  read that genuinely fits two genes.
 
 ---
 

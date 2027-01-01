@@ -1,12 +1,14 @@
 process GPROFILER {
     label 'process_medium'
-    // No fixed image: provisioned on the fly by Nextflow Wave from the Conda
-    // packages below, as DESEQ2 and QUARTO_REPORT are.
-    //
     // There is no biocontainer for gprofiler2 -- the quay.io/biocontainers
     // repository does not exist (zero tags), so the image previously named here
     // could never be pulled and this process could never run. gprofiler2 is a
     // CRAN package, hence conda-forge.
+    // Frozen image, built by Wave from the conda line under it. Frozen means it
+    // stays pullable and its contents cannot change. Edit the spec and this
+    // address is stale: scripts/freeze_images.sh mints the new one. The conda
+    // line is what -profile conda resolves. See the wave block in nextflow.config.
+    container 'community.wave.seqera.io/library/r-base_r-gprofiler2_r-ggplot2:43735b3d49bedc40'
     conda 'conda-forge::r-base=4.5.3 conda-forge::r-gprofiler2=0.2.3 conda-forge::r-ggplot2=4.0.3'
 
     input:

@@ -16,20 +16,19 @@
 #   rnaseq-flow-<version>-singularity.tar
 #   rnaseq-flow-<version>-singularity.tar.sha256
 #
-# Two kinds of image go in, and they are found two different ways.
+# Every image is pulled from its registry, discovered by grepping the
+# `container` lines in modules/local/*.nf, so a new module needs nothing here.
+# Each lands under the name Nextflow looks for in a Singularity cache directory,
+# the URL with / and : turned into -, which is how a run finds it offline.
 #
-# The containers declared in modules/local/*.nf are pulled straight from their
-# registry, and are discovered by grepping those files, so a new module needs
-# nothing here. The processes that declare a `conda` directive instead have no
-# registry image at all: Wave builds one per run from the Conda spec, under an
-# ephemeral URL. Those are taken from a completed run's task directories, which
-# record the image in `.command.run`, and rewritten to stable local names that
-# tre.config then points at. That set is discovered too, as of 2026-10-30.
-#
-# So this needs a run that exercised every one of them first, and that run has
-# to include --isoform_switch on a Salmon route, which is the only way to reach
-# ISOFORM_SWITCH. The script says which are missing rather than producing a
-# bundle with holes in it.
+# It was not always one kind. Until 2027-01-01 the eight processes that declare
+# a `conda` directive had no registry image at all: Wave built one per launch
+# under an address that stopped resolving soon after, so this script had to take
+# them from a completed run's task directories and hunt the content down in the
+# local Docker store by tag. That meant a run that had exercised all eight,
+# --isoform_switch on a Salmon route included. Those eight now name a frozen
+# image built from their own spec, so the whole detour is gone along with the
+# dependency on Docker. scripts/freeze_images.sh is what mints those addresses.
 
 set -euo pipefail
 
@@ -90,79 +89,25 @@ grep -hoE "^\s*container\s+'[^']+'" modules/local/*.nf \
     fi
 done
 
-# ---- 2. the Wave-built images --------------------------------------------
-echo "== Wave-built images, from a completed run =="
-missing=""
+# ---- 2. every conda process must name one ---------------------------------
+# The check that used to be a hunt. A process with a `conda` line and no
+# `container` has no image in the registry list above, so it would be missing
+# from the bundle and nothing would say so until a run failed inside the TRE.
+# That happened before: ISOFORM_SWITCH was absent from a hand-written list for
+# weeks. The process name comes from each file's own `process NAME {` line, not
+# the filename, because quarto.nf declares QUARTO_REPORT.
+echo "== conda processes name a frozen image =="
 for pair in $CONDA_PROCS; do
-    proc="${pair%%:*}"; name="${pair##*:}"
-    # Newest task directory for this process wins, so a rerun after a spec
-    # change supersedes the image built before it.
-    # Match the process under any workflow prefix: DOWNLOAD_GMT runs as
-    # DOWNLOAD:DOWNLOAD_GMT, not RNASEQ:DOWNLOAD_GMT, and a tagged task carries
-    # a trailing " (sample)".
-    run=$(grep -lsE "^### name: '[^']*:${proc}[ ']" "$WORK"/*/*/.command.run 2>/dev/null \
-          | xargs -r ls -t 2>/dev/null | head -1 || true)
-    if [ -z "$run" ]; then
-        missing="$missing $proc"
-        continue
+    proc="${pair%%:*}"
+    file=$(grep -l "^process[[:space:]]\{1,\}$proc[[:space:]{]" "$REPO"/modules/local/*.nf | head -1)
+    if ! grep -qE "^[[:space:]]*container[[:space:]]+'[^']+'" "$file"; then
+        echo "  $proc declares conda but no container, so its image is not in the" >&2
+        echo "  bundle. Run scripts/freeze_images.sh and name the address it gives" >&2
+        echo "  in ${file#"$REPO"/}." >&2
+        exit 1
     fi
-    uri=$(sed -n "s/^### container: '\(.*\)'$/\1/p" "$run" | head -1)
-    if [ -z "$uri" ]; then
-        missing="$missing $proc"
-        continue
-    fi
-    img="$OUT/rnaseq-flow-$name-$VERSION.img"
-
-    # A Wave URL is per-run and does not stay pullable, so the one recorded in
-    # .command.run is often already gone. The tag survives: its trailing hash
-    # identifies the image contents, and every run that needed the same
-    # environment pulled an image carrying it under a different URL. So if the
-    # exact URL is not in the local Docker store, take any local image with the
-    # same tag.
-    tag="${uri##*:}"
-    if docker image inspect "$uri" >/dev/null 2>&1; then
-        local_img="$uri"
-    else
-        local_img=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -F ":$tag" | head -1 || true)
-    fi
-
-    echo "  $proc -> $(basename "$img")"
-    if [ -n "$local_img" ]; then
-        # Via docker save, not docker-daemon://. Singularity cannot read the
-        # layers of some Wave images straight from the daemon and dies on a
-        # blob it cannot find, while the same image runs fine under Docker. An
-        # archive sidesteps that and worked for every image here.
-        tmptar=$(mktemp "${TMPDIR:-/tmp}/rnaseq-flow-bundle.XXXXXX")
-        if ! docker save -o "$tmptar" "$local_img" 2>/dev/null; then
-            rm -f "$tmptar"; echo "    FAILED: could not export $local_img" >&2; exit 1
-        fi
-        if ! singularity build --force "$img" "docker-archive://$tmptar" >/dev/null 2>&1; then
-            rm -f "$tmptar"
-            echo "    FAILED to convert $local_img" >&2
-            echo "    To see why, run it with the output shown:" >&2
-            echo "      docker save -o /tmp/x.tar '"'"'$local_img'"'"'" >&2
-            echo "      singularity build /tmp/x.img docker-archive:///tmp/x.tar" >&2
-            exit 1
-        fi
-        rm -f "$tmptar"
-    else
-        # Nothing local carries this content, and a Wave URL is per-run, so
-        # this rarely succeeds.
-        singularity build --force "$img" "docker://$uri" >/dev/null 2>&1           || { echo "    FAILED: no local image carries tag $tag, and the" >&2
-               echo "    Wave URL no longer resolves. Re-run the pipeline so" >&2
-               echo "    $proc executes, then retry." >&2
-               exit 1; }
-    fi
+    echo "  ok    $proc"
 done
-
-if [ -n "$missing" ]; then
-    echo >&2
-    echo "No completed task found for:$missing" >&2
-    echo "Run the pipeline so every Conda-built process executes, then retry." >&2
-    echo "DOWNLOAD_GMT needs --download_refs --download_gmt; DTU and DIFFSPLICE" >&2
-    echo "need a pseudo-aligner route with --dtu --diffsplice." >&2
-    exit 1
-fi
 
 # ---- 3. the plugin --------------------------------------------------------
 echo "== plugin =="
@@ -173,18 +118,21 @@ cp -r "$plugin" "$OUT/plugins/"
 echo "  $(basename "$plugin")"
 
 # ---- 4. tre.config --------------------------------------------------------
+# No per-process container overrides any more. Every process names a registry
+# image, and each .img in the bundle is named the way Nextflow looks for it in
+# NXF_SINGULARITY_CACHEDIR, so a run finds all of them without being told. The
+# overrides existed to redirect the eight Conda processes at locally renamed
+# copies of their per-launch Wave images.
+#
+# wave.enabled is already false in nextflow.config. It is repeated here because
+# this file travels into the TRE on its own and a bundle that silently depends
+# on a setting outside it is the kind of thing that breaks at the worst moment.
 {
   echo "profiles {"
   echo "  tre {"
   echo "    wave.enabled = false"
   echo "    singularity.enabled = true"
   echo "    singularity.autoMounts = true"
-  echo "    process {"
-  for pair in $CONDA_PROCS; do
-      printf "      withName: '%s' { container = 'rnaseq-flow/%s:%s' }\n" \
-             "${pair%%:*}" "${pair##*:}" "$VERSION"
-  done
-  echo "    }"
   echo "  }"
   echo "}"
 } > "$OUT/tre.config"
@@ -196,8 +144,9 @@ echo "  $(basename "$plugin")"
 # label someone chose: it can disagree with the contents, and has. A bundle
 # built from a commit ahead of the tag it is named for will not satisfy that
 # tag, because the container set moves between releases. ISOFORM_SWITCH is the
-# worked example: it pinned a biocontainer up to 1.7.0 and takes a Wave-built
-# Conda image after it, so each bundle carries one and not the other.
+# worked example: it pinned a biocontainer up to 1.7.0, took a Wave-built image
+# after it, and names a frozen one from 1.11.0, so bundles built on either side
+# of those points carry different images for it.
 #
 # Recording the commit makes that checkable rather than a thing people have to
 # be told. `git describe` says whether the build sat on a tag or past one.
@@ -242,8 +191,10 @@ The plugin must go in ~/.nextflow/plugins. Pointing NXF_PLUGINS_DIR at this
 bundle does not work: Nextflow reports "No plugins", carries on, and the
 RO-Crate is silently missing. NXF_OFFLINE=true is required, not optional.
 
-tre.config disables Wave and pins the $N_CONDA Conda-built processes to the image
-names in this bundle. Those names are local to it and resolve nowhere online.
+tre.config turns Wave off and Singularity on. Every image in here is named the
+way Nextflow looks for it in NXF_SINGULARITY_CACHEDIR, so nothing points at a
+process by name any more. $N_CONDA of them were built from a Conda spec rather
+than pulled from a biocontainer; both kinds sit in this directory the same way.
 
 The bundle carries software, not data. Run --download_refs and --download_gmt
 outside the TRE and transfer the reference directory in alongside it, keeping

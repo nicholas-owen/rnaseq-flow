@@ -1,7 +1,12 @@
 process DIFFSPLICE {
     label 'process_high'
-    // edgeR (+ tximport for the transcript level), provisioned on the fly by
-    // Nextflow Wave from the Conda packages below - no fixed image required.
+    // edgeR, plus tximport for the transcript level. No biocontainer carries
+    // both, so the image is built from the conda packages below.
+    // Frozen image, built by Wave from the conda line under it. Frozen means it
+    // stays pullable and its contents cannot change. Edit the spec and this
+    // address is stale: scripts/freeze_images.sh mints the new one. The conda
+    // line is what -profile conda resolves. See the wave block in nextflow.config.
+    container 'community.wave.seqera.io/library/r-base_bioconductor-edger_bioconductor-tximport:0212840f0514c76a'
     conda 'conda-forge::r-base=4.5.3 bioconda::bioconductor-edger=4.8.2 bioconda::bioconductor-tximport=1.38.2'
 
     input:

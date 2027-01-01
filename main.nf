@@ -914,9 +914,16 @@ ${procTable}
 </html>
 """
 
+        // Not written for --validate_only. Nothing ran, so this would replace a
+        // finished run's summary with a summary of nothing, the way the crate
+        // used to be replaced (see conf/prov.config). Both carry a fixed name,
+        // which is what makes them the only two files a validation pass can
+        // destroy: the execution trace, timeline and report are timestamped.
         def summaryFile = file("${params.tracedir}/run_summary.html")
-        summaryFile.parent.mkdirs()
-        summaryFile.text = html
+        if (!params.validate_only) {
+            summaryFile.parent.mkdirs()
+            summaryFile.text = html
+        }
 
         // --- duplication QC, if dupRadar ran ---------------------------------
         //
@@ -964,7 +971,7 @@ ${procTable}
             " ${procRows.size()} process(es), ${totTasks} task(s), ${fmtTime(totReal)} total compute time\n" +
             (heaviest ? " heaviest: ${heaviest.join(', ')}\n" : '') +
             dupLine +
-            " summary: ${summaryFile.toUriString()}\n" +
+            (params.validate_only ? '' : " summary: ${summaryFile.toUriString()}\n") +
             // The RO-Crate cannot be finished from inside the pipeline: nf-prov
             // writes ro-crate-metadata.json after this handler has already run,
             // measured at about 1.6 s later, so there is no hook that sees the
@@ -986,7 +993,16 @@ ${procTable}
     // The work is in lib/CrateEnricher.groovy. It is Groovy rather than a
     // script because the launching machine is only guaranteed to have Java;
     // every tool the pipeline uses lives in a container.
-    if (params.ro_crate.toString() != 'false') {
+    // Not under --validate_only either. With nf-prov off for that flag
+    // (conf/prov.config) there is no new crate to complete, but the hook found
+    // the finished run's crate and enriched it again: re-hashing its 183 files
+    // and re-copying the workflow into .crate/, which moved four dateModified
+    // fields. Harmless in itself, and not harmless in general, since the copy
+    // takes the workflow from the checkout doing the validating. Validate from
+    // a newer checkout and the crate would hold that code beside results it
+    // never produced, which is the one claim .crate/ exists to make.
+    if (params.ro_crate.toString() != 'false' &&
+        params.validate_only.toString() != 'true') {
         def crateOutdir = params.outdir.toString()
         def crateManifest = "${params.tracedir}/run_manifest.json".toString()
         // Copied so the hook does not read Nextflow state during shutdown, and

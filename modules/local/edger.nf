@@ -1,9 +1,13 @@
 process EDGER {
     label 'process_medium'
-    // Biocontainer with EdgeR
-    // 3.42.0 was never published as a biocontainer; 3.42.4 is the nearest real
-    // build of the same minor series. Deliberately not 4.x: edgeR 4 changed the
-    // glmQLFit default (legacy=FALSE), which would silently shift every result.
+    // Biocontainer with edgeR 4.8.2, taken with the rest of Bioconductor 3.22
+    // in v1.7.0. edgeR 4 changed the glmQLFit default to legacy=FALSE, and
+    // assets/edger.R calls glmQLFit(y, design) without naming it, so the new
+    // quasi-likelihood pipeline is what runs. That shifts results: on the yeast
+    // example it called 924 genes significant against 3.42.4's 871 on the STAR
+    // route, same direction of effect, minimum pairwise overlap 84% across the
+    // four routes. CHANGELOG v1.7.0 has the numbers. Pass legacy=TRUE in
+    // assets/edger.R to compare against a pre-4 run.
     container 'quay.io/biocontainers/bioconductor-edger:4.8.2--r45h262fe30_1'
 
     input:

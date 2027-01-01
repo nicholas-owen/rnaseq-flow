@@ -11,10 +11,12 @@ break a run that a human review can miss:
   3. Every process has a `stub:` block (needed for -stub-run validation).
   4. Process labels referenced by modules exist in conf/base.config.
   5. conf files referenced by includeConfig exist.
+  6. Every publishDir in conf/modules.config sets overwrite.
+  7. Every module declaring conda also names a container.
 
 Exit code is non-zero if any ERROR is found.
 """
-import os, re, sys
+import glob, os, re, sys
 
 # Defaults to the repository root, the parent of tests/, so the checker works
 # from any working directory rather than only from the root. An explicit path
@@ -160,6 +162,65 @@ if os.path.exists(nf_cfg):
     for inc in re.findall(r"includeConfig\s+'([^']+)'", open(nf_cfg).read()):
         if not os.path.exists(os.path.join(ROOT, inc)):
             err(f"nextflow.config: includeConfig '{inc}' -> file missing")
+
+# ----------------------------------------------------------------------
+# Check 7: a module declaring conda also names a container
+# ----------------------------------------------------------------------
+# Wave is off, so a conda line on its own leaves the process with no image
+# under docker or singularity. It would also be absent from the offline bundle,
+# which is built from the container lines, and the TRE is a bad place to find
+# that out. scripts/freeze_images.sh mints an address for a new conda spec.
+for path in sorted(glob.glob(os.path.join(MOD_DIR, "*.nf"))):
+    text = open(path).read()
+    if not re.search(r"^\s*conda\s+'", text, re.M):
+        continue
+    if not re.search(r"^\s*container\s+'[^']+'", text, re.M):
+        err(f"{os.path.basename(path)}: declares conda but names no container, "
+            f"so it has no image with Wave off")
+
+# ----------------------------------------------------------------------
+# Check 6: every publishDir sets overwrite
+# ----------------------------------------------------------------------
+# Nextflow's default for overwrite is true on an ordinary run and false on a
+# resumed one, so a step taken from the cache leaves whatever is already in
+# --outdir untouched. Going back to an earlier setting with -resume then gives
+# a correct run and a results folder holding the previous run's tables, with
+# nothing to say so. A block added later without the setting would reopen that
+# for its own outputs alone, which is exactly the kind of gap nobody notices.
+mod_cfg = os.path.join(ROOT, 'conf', 'modules.config')
+if os.path.exists(mod_cfg):
+    cfg = open(mod_cfg).read()
+    pos, blocks = 0, 0
+    while True:
+        pos = cfg.find('publishDir', pos)
+        if pos < 0:
+            break
+        start = cfg.find('[', pos)
+        if start < 0:
+            break
+        depth, end = 0, start
+        while end < len(cfg):
+            if cfg[end] == '[':
+                depth += 1
+            elif cfg[end] == ']':
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        block = cfg[start:end + 1]
+        blocks += 1
+        named = re.findall(r"withName:\s*'([^']*)'", cfg[:pos])
+        who = named[-1] if named else 'the process-wide default'
+        pos = end + 1          # before any continue below, or this never ends
+        # A block that publishes nothing has nothing to overwrite.
+        if 'enabled: false' in block:
+            continue
+        # One block can hold several destinations; each needs its own setting.
+        if block.count('overwrite') < block.count('mode:'):
+            err(f"conf/modules.config: publishDir for {who} does not set overwrite "
+                f"on every destination")
+    if blocks == 0:
+        warn("conf/modules.config: no publishDir blocks found; check 6 did nothing")
 
 # ----------------------------------------------------------------------
 # Checks 1 & 2: process calls and .out references in workflow files

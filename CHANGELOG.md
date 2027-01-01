@@ -7,6 +7,161 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- **The docs say what a featureCounts gene matrix does with an overlapping
+  gene.** README.md presented the genome and pseudo-aligner routes as
+  interchangeable producers of a gene matrix. Measured on two unstranded human
+  samples against Salmon on the same annotation: featureCounts dropped 6.7% of
+  reads as ambiguous and 23 to 30% as multi-mapping, 1,719 genes (11.9% of
+  those expressed) came out under half of Salmon's count, and 247 read zero
+  while Salmon had 20 or more, WDR83OS, CDC42 and PFDN5 among them. Three
+  quarters of the affected genes sit under a same-strand annotation, against
+  42% of expressed genes generally.
+
+  Strandedness decides most of the cost, so the note sits in the
+  `--strandedness` section too: the reverse-stranded yeast cohort dropped 0.38%
+  by the same measure, where this unstranded one dropped 6.7%. The disagreement
+  reverses on genes under about 500 bp, where Salmon's effective-length divisor
+  dominates, and Salmon apportions residual rRNA onto repeat annotations that
+  featureCounts discards. No flags changed: `-O` inflates and `--fraction`
+  yields counts DESeq2 refuses.
+
+### Fixed
+
+- **DESeq2 stopped on shallow data, after it had done the work.** `vst()` fits
+  its dispersion trend on a subsample of 1000 genes and errors with "less than
+  'nsub' rows with mean normalized count > 5" when there are not that many to
+  draw from. The call sits after `DESeq()`, so a run that had finished its
+  differential testing lost the lot to a missing PCA. Reached in scrnaseq-flow
+  on a cell type with about 600 such genes, and within reach of any shallow
+  library, small test set or gene-poor organism.
+
+  `assets/deseq2.R` now counts the genes first and falls back to
+  `varianceStabilizingTransformation()`, which uses every gene and is what
+  DESeq2's own error recommends, with a note in the task log naming the count.
+  The test matches DESeq2's, so `vst()` still runs wherever it can and an
+  ordinary run is unchanged. Verified in the DESeq2 image on a 1,100-gene set
+  with 900 above the threshold, where `vst()` errors and the fallback returns a
+  finite `DESeqTransform`, and on a 1,700-gene set that takes `vst()` as
+  before. The report's "vst" labelling stays accurate either way: `vst()` is
+  DESeq2's own fast wrapper around the same transformation.
+
+  `tests/check_report.py` now parses every `assets/*.R`, not only the report's
+  chunks. A syntax error in one of those scripts used to reach a run.
+
+- **The RO-Crate listed some files twice.** RO-Crate allows one entity per
+  `@id`. A file that is both a parameter and an input of a step was listed
+  twice by nf-prov, once carrying its `name` and once carrying "Input file
+  specified by params.<name>", and referenced twice from the root's `hasPart`
+  and from the run's `CreateAction`. On the yeast cohort that was the
+  samplesheet, the GTF and the transcript FASTA: 552 entities where 549 were
+  meant, and nine repeated listings in all. A strict reader may refuse such a
+  crate or drop one of each pair.
+
+  `CrateEnricher` now merges entities that share an `@id`, keeping the first
+  one's place and taking the union of their properties, and drops repeated
+  references from every list. Where both entries carry one property with
+  different values the first wins and the run summary says how many such
+  conflicts there were, rather than passing over them. The merge runs before
+  the enricher indexes the graph, which mattered more than the duplicate
+  listing did: that index keeps one entry per `@id`, so every pass after it
+  edited one of the pair and left the other with no checksum and no
+  externalisation. It runs again at the end, because rewriting an `@id` can
+  make two entities collide.
+
+  A CI step fails the build if any entity or reference is listed twice.
+
+- **`--validate_only` destroyed the record of a finished run in the same
+  `--outdir`.** The flag answers "is my samplesheet right?" and runs nothing,
+  but the launch still completes, so everything written on completion under a
+  fixed name landed on top of what was there. Measured on a finished yeast run:
+  the RO-Crate went from 552 entities to 92, describing 5 files against that
+  run's 126, and `pipeline_info/run_summary.html` became a summary of nothing.
+  The results themselves were untouched, which is what made it quiet.
+
+  `prov.enabled` is now false under `--validate_only`, the run summary is not
+  written, and the crate-enricher shutdown hook does not run. That last one
+  turned up after the first two were in place: with no new crate to complete,
+  the hook enriched the finished run's crate instead, re-copying the workflow
+  into `.crate/` from the checkout doing the validating. Validate an old
+  results folder from a newer checkout and the crate would have held that code
+  beside results it never produced.
+
+  Those files are the whole exposure: the execution trace, timeline and report
+  carry a timestamp in their names, so they accumulate rather than overwrite. A
+  CI step runs a stub, validates against the same `--outdir`, and compares the
+  crate and the summary byte for byte.
+
+### Changed
+
+- **Wave is off, and every process names a fixed image.** The eight with no
+  biocontainer to name (DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR,
+  GSEA, gProfiler, `--download_gmt` and the Quarto report) now name an image
+  that Wave built from their `conda` line once and froze in Seqera's public
+  registry, which needs no account. `scripts/freeze_images.sh` mints those
+  addresses from the specs the modules declare, so the two cannot drift apart
+  unnoticed. The `conda` lines stay for `-profile conda`.
+
+  This replaces the decision of 2026-10-30, which took freezing to need a
+  registry of our own plus credentials. It does not. With Wave on, every image
+  got a new address at each launch, fixed biocontainers included: one machine's
+  Docker store held 167 Wave tags over 32 distinct images, the Quarto image
+  under 12 addresses. Docker shares the content; Singularity writes one `.sif`
+  per address, which is what `conf/sge.config` and `conf/slurm.config` point at.
+
+  Two things this fixes beyond disk. A Wave address stops resolving soon after
+  its run, so the image a released run recorded could not be pulled again, and
+  an unfrozen build can change: the same package list, rebuilt, gave
+  scrnaseq-flow newer versions of about 35 supporting packages. Until now the
+  offline bundle was the only way back to a release's exact software.
+
+  Three of the frozen addresses came back identical to the ones scrnaseq-flow
+  froze from the same specs in December, so the spec determines the image.
+
+- **dart-sass is pinned to 1.105.2 in the Quarto spec.** Nothing pinned it
+  before, and rebuilding the image picked up 2.3.0, which removed the
+  `color.red()` that Quarto's own theme SCSS calls. Every render then failed at
+  theme compilation, after all 259 chunks had run. It is not a matter of the
+  Quarto version: quarto-cli issue 15536 is open with no released fix, and
+  1.11.9 fails the same way, which is why Quarto's own installers bundle Dart
+  Sass 1.x. Found because freezing the images rebuilt this one; any machine
+  building it fresh would have hit it.
+
+- **The offline bundle is built from the container lines alone.**
+  `scripts/build_tre_bundle.sh` no longer needs a completed run that exercised
+  all eight Conda steps, nor Docker, nor the tag-matching workaround for dead
+  Wave URLs. `tre.config` carries no per-process container overrides: each
+  image is named the way Nextflow looks for it in `NXF_SINGULARITY_CACHEDIR`.
+  Both bundle scripts, and `tests/validate_topology.py`, now fail if a module
+  declares `conda` without naming a container.
+
+### Fixed
+
+- **A resumed run could leave the previous run's results in `--outdir`.**
+  Nextflow's `publishDir` `overwrite` defaults to true on an ordinary run and
+  false on a resumed one, so a step taken from the cache does not replace what
+  is already published. Run with one `--padj_cutoff`, run again with another,
+  then return to the first with `-resume`: the run is correct and the results
+  folder still holds the second run's tables, with nothing to say so.
+  Reproduced on Nextflow 26.04.6, where the third run logs
+  `Cached process` and the published file keeps the middle run's content.
+
+  Every `publishDir` in `conf/modules.config` now sets
+  `overwrite: params.publish_overwrite`, default true, and a resumed run
+  republishes what it produced. The cost is copying those files again on each
+  resume, several GB on a human run, and `--publish_overwrite false` takes that
+  back for anyone who would rather have the speed.
+
+  No setting covers a file the new run does not produce: change
+  `--reference_level` and the old contrast's tables stay behind under their own
+  names. A run whose `--outdir` already holds a manifest with different
+  settings now says which settings changed and what that leaves behind.
+
+  `tests/validate_topology.py` fails if a `publishDir` block is added without
+  the setting, and a CI step resumes a stub run and asserts that a cached
+  step's published file was replaced.
+
 **Human STAR and HISAT2 counts change, for the genes shared by X and Y.**
 Rebuild the index with `--build_indices` and run the samples again to get them.
 Other genomes are unaffected, and so are Salmon and kallisto runs.
