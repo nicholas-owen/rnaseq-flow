@@ -94,7 +94,7 @@ workflow {
     try {
         rmatsLibType([ [ 'A', 'ISR' ] ])
     }
-    catch (Exception ignored) {
+    catch (Exception _ignored) {
         unknown_stopped = true
     }
     if (!unknown_stopped) {
@@ -106,7 +106,7 @@ workflow {
     try {
         rmatsLibType([ [ 'A', '' ] ])
     }
-    catch (Exception ignored) {
+    catch (Exception _ignored) {
         empty_stopped = true
     }
     if (!empty_stopped) {
