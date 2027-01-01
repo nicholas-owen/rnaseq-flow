@@ -504,6 +504,21 @@ genome aligners (STAR/HISAT2): each sample's verdict is written to
 `results/rseqc/<sample>.strandedness.txt` and applied to its featureCounts run.
 Set `--strandedness` explicitly only to override the inference.
 
+> **An unstranded library costs you overlapping genes.** featureCounts discards
+> a read that fits two annotated genes, and without a strand to separate them an
+> antisense neighbour counts as a second gene. Measured on two unstranded human
+> samples: 6.7% of reads dropped as ambiguous and another 23 to 30% as
+> multi-mapping, 1,719 genes (11.9% of those expressed) at under half of
+> Salmon's count, and 247 reading zero where Salmon had 20 or more. MALAT1 is
+> the clearest case, 2 against 24,546, with the antisense TALAM1 across it. The
+> reverse-stranded yeast cohort dropped 0.38% by the same measure.
+>
+> Nothing in `--strandedness` fixes this: `auto` reports what the library is. If
+> the reads are unstranded and overlapping loci matter to the result, quantify
+> with Salmon or Kallisto, which apportion such reads instead of dropping them.
+> The cost runs the other way on genes under about 500 bp, where Salmon divides
+> by an effective length near the fragment length.
+
 **Salmon** auto-detects library type internally (`--libType A`), so it needs no
 setting and `--strandedness` reaches nothing on that route. Setting one anyway
 is not an error, but the pipeline warns and records a notice, because a flag

@@ -7,6 +7,26 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- **The docs say what a featureCounts gene matrix does with an overlapping
+  gene.** README.md presented the genome and pseudo-aligner routes as
+  interchangeable producers of a gene matrix. Measured on two unstranded human
+  samples against Salmon on the same annotation: featureCounts dropped 6.7% of
+  reads as ambiguous and 23 to 30% as multi-mapping, 1,719 genes (11.9% of
+  those expressed) came out under half of Salmon's count, and 247 read zero
+  while Salmon had 20 or more, WDR83OS, CDC42 and PFDN5 among them. Three
+  quarters of the affected genes sit under a same-strand annotation, against
+  42% of expressed genes generally.
+
+  Strandedness decides most of the cost, so the note sits in the
+  `--strandedness` section too: the reverse-stranded yeast cohort dropped 0.38%
+  by the same measure, where this unstranded one dropped 6.7%. The disagreement
+  reverses on genes under about 500 bp, where Salmon's effective-length divisor
+  dominates, and Salmon apportions residual rRNA onto repeat annotations that
+  featureCounts discards. No flags changed: `-O` inflates and `--fraction`
+  yields counts DESeq2 refuses.
+
 ### Fixed
 
 - **DESeq2 stopped on shallow data, after it had done the work.** `vst()` fits
