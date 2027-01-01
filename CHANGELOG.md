@@ -7,6 +7,49 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- **Wave is off, and every process names a fixed image.** The eight with no
+  biocontainer to name (DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR,
+  GSEA, gProfiler, `--download_gmt` and the Quarto report) now name an image
+  that Wave built from their `conda` line once and froze in Seqera's public
+  registry, which needs no account. `scripts/freeze_images.sh` mints those
+  addresses from the specs the modules declare, so the two cannot drift apart
+  unnoticed. The `conda` lines stay for `-profile conda`.
+
+  This replaces the decision of 2026-10-30, which took freezing to need a
+  registry of our own plus credentials. It does not. With Wave on, every image
+  got a new address at each launch, fixed biocontainers included: one machine's
+  Docker store held 167 Wave tags over 32 distinct images, the Quarto image
+  under 12 addresses. Docker shares the content; Singularity writes one `.sif`
+  per address, which is what `conf/sge.config` and `conf/slurm.config` point at.
+
+  Two things this fixes beyond disk. A Wave address stops resolving soon after
+  its run, so the image a released run recorded could not be pulled again, and
+  an unfrozen build can change: the same package list, rebuilt, gave
+  scrnaseq-flow newer versions of about 35 supporting packages. Until now the
+  offline bundle was the only way back to a release's exact software.
+
+  Three of the frozen addresses came back identical to the ones scrnaseq-flow
+  froze from the same specs in December, so the spec determines the image.
+
+- **dart-sass is pinned to 1.105.2 in the Quarto spec.** Nothing pinned it
+  before, and rebuilding the image picked up 2.3.0, which removed the
+  `color.red()` that Quarto's own theme SCSS calls. Every render then failed at
+  theme compilation, after all 259 chunks had run. It is not a matter of the
+  Quarto version: quarto-cli issue 15536 is open with no released fix, and
+  1.11.9 fails the same way, which is why Quarto's own installers bundle Dart
+  Sass 1.x. Found because freezing the images rebuilt this one; any machine
+  building it fresh would have hit it.
+
+- **The offline bundle is built from the container lines alone.**
+  `scripts/build_tre_bundle.sh` no longer needs a completed run that exercised
+  all eight Conda steps, nor Docker, nor the tag-matching workaround for dead
+  Wave URLs. `tre.config` carries no per-process container overrides: each
+  image is named the way Nextflow looks for it in `NXF_SINGULARITY_CACHEDIR`.
+  Both bundle scripts, and `tests/validate_topology.py`, now fail if a module
+  declares `conda` without naming a container.
+
 ### Fixed
 
 - **A resumed run could leave the previous run's results in `--outdir`.**

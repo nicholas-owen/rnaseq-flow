@@ -7,7 +7,7 @@
 #
 # Inside a TRE there is no way to fetch a missing image, so every gap has to be
 # found here. Checks that each container the modules declare has an image, that
-# every name tre.config invents resolves to a file, that the plugin is present,
+# no process declaring conda is left without one, that the plugin is present,
 # and that the tarball matches its checksum.
 
 set -uo pipefail
@@ -27,15 +27,19 @@ while read -r uri; do
 done < <(grep -hoE "^[[:space:]]*container[[:space:]]+'[^']+'" "$REPO"/modules/local/*.nf \
          | sed -E "s/.*'([^']+)'.*/\1/" | sort -u)
 
-echo "== names tre.config points at =="
-if [ -f "$BUNDLE/tre.config" ]; then
-    while read -r name; do
-        img="$BUNDLE/$(echo "$name" | tr '/:' '--').img"
-        [ -f "$img" ] && note ok "$(basename "$img")" || note MISSING "$name"
-    done < <(grep -oE "container = '[^']+'" "$BUNDLE/tre.config" | sed -E "s/.*'([^']+)'.*/\1/")
-else
-    note MISSING "tre.config"
-fi
+# A process with a conda line and no container has no image in the list above,
+# so the bundle comes out a step short and the TRE is where it is discovered.
+# Until 2027-01-01 those images came from a completed run instead and tre.config
+# pointed each process at a locally renamed copy, which is what this section
+# used to check.
+echo "== processes declaring conda name an image =="
+for f in "$REPO"/modules/local/*.nf; do
+    grep -qE "^[[:space:]]*conda[[:space:]]+'" "$f" || continue
+    proc=$(sed -n 's/^process[[:space:]]\{1,\}\([A-Za-z0-9_]\{1,\}\).*/\1/p' "$f" | head -1)
+    grep -qE "^[[:space:]]*container[[:space:]]+'[^']+'" "$f" \
+        && note ok "$proc" || note MISSING "$proc has conda but no container"
+done
+[ -f "$BUNDLE/tre.config" ] && note ok tre.config || note MISSING "tre.config"
 
 echo "== supporting files =="
 [ -f "$BUNDLE/README.txt" ] && note ok README.txt || note MISSING README.txt
@@ -45,7 +49,7 @@ plug=$(ls -d "$BUNDLE"/plugins/nf-prov-* 2>/dev/null | head -1)
 echo "== counts =="
 echo "  images in bundle: $(ls "$BUNDLE"/*.img 2>/dev/null | wc -l)"
 echo "  declared in repo: $(grep -hoE "^[[:space:]]*container[[:space:]]+'[^']+'" "$REPO"/modules/local/*.nf | sort -u | wc -l)"
-echo "  named in tre.config: $(grep -c "container = " "$BUNDLE/tre.config" 2>/dev/null || echo 0)"
+echo "  built from a conda spec: $(grep -lE "^[[:space:]]*conda[[:space:]]+'" "$REPO"/modules/local/*.nf | wc -l)"
 
 if [ -n "$TARBALL" ]; then
     echo "== tarball =="

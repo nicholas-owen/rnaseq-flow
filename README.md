@@ -124,8 +124,7 @@ Combine them with a comma. The engine and the environment are separate choices:
 -profile tre,slurm              # air-gapped Slurm cluster
 ```
 
-> **No internet access?** Several containers are provisioned at run time by
-> Nextflow Wave, which contacts an external service, so the pipeline does not run
+> **No internet access?** A run pulls 31 container images, so it does not work
 > as-is in a TRE or air-gapped environment. A complete offline container bundle
 > is published on Zenodo
 > ([doi.org/10.5281/zenodo.21880328](https://doi.org/10.5281/zenodo.21880328),

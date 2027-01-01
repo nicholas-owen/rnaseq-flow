@@ -1,8 +1,7 @@
 process QUARTO_REPORT {
     label 'process_single'
-    // No fixed container image: the rendering environment is provisioned on the
-    // fly by Nextflow Wave from the Conda packages below (see the wave {} block
-    // in nextflow.config). The report needs the Quarto CLI plus R with
+    // The rendering environment is built from the conda packages below. The
+    // report needs the Quarto CLI plus R with
     // ggplot2/dplyr/tidyr/jsonlite and the interactive plotly + DT packages;
     // rocker/verse does not carry plotly/DT, so a Conda-built image is used.
     //
@@ -20,7 +19,39 @@ process QUARTO_REPORT {
     // starts failing in the heatmap chunk, check it first. The report falls back
     // to a plain geom_tile heatmap when the package is absent, so an older image
     // still renders.
-    conda 'conda-forge::quarto=1.7.31 conda-forge::r-base=4.5.3 conda-forge::r-rmarkdown=2.31 conda-forge::r-knitr=1.51 conda-forge::r-ggplot2=4.0.3 conda-forge::r-dplyr=1.2.1 conda-forge::r-tidyr=1.3.2 conda-forge::r-jsonlite=2.0.0 conda-forge::r-plotly=4.12.1 conda-forge::r-dt=0.34.0 conda-forge::r-heatmaply=1.6.0'
+    //
+    // dart-sass is pinned below 2 because quarto does not pin it and the two
+    // broke apart on 1 January 2027. Quarto's own theme SCSS calls
+    // color.red(), which Dart Sass 2.0 removed, so a build that picked up
+    // dart-sass 2.3.0 failed every render with "color.red() is no longer
+    // supported" at theme compilation, after all 259 chunks had run.
+    //
+    // A later dart-sass is not an option, and this is not a matter of the
+    // quarto version. quarto-cli issue 15536 is open with no released fix, and
+    // 1.11.9, the newest there is, fails the same way. Quarto's own installers
+    // bundle Dart Sass 1.x for this reason; a Conda install is exposed because
+    // it uses the system one. The error is also not the whole of it: under
+    // Dart Sass 2 the global red(), lighten() and darken() that Bootstrap and
+    // the Bootswatch themes call are passed through into the CSS as literal
+    // text with no error at all.
+    //
+    // 1.105.2 is the version the image carried while it worked. Sass deprecated
+    // the per-channel functions in 1.79.0 and removed them in 2.0.0: with
+    // colours now carrying a space (rgb, hsl, lab, oklch), "the red channel" no
+    // longer names one thing, so color.channel($color, "red", $space: rgb)
+    // replaced it.
+    //
+    // When that issue closes, move the pin to the 2.x the fix was tested
+    // against rather than dropping it, take the quarto release carrying the
+    // fix, re-freeze, and open a rendered report to look at. Chunk parsing
+    // would not have caught this. working_docs/future_improvements.md has the
+    // longer note.
+    // Frozen image, built by Wave from the conda line under it. Frozen means it
+    // stays pullable and its contents cannot change. Edit the spec and this
+    // address is stale: scripts/freeze_images.sh mints the new one. The conda
+    // line is what -profile conda resolves. See the wave block in nextflow.config.
+    container 'community.wave.seqera.io/library/quarto_dart-sass_r-base_r-rmarkdown_pruned:0352a2fe9301b847'
+    conda 'conda-forge::quarto=1.7.31 conda-forge::dart-sass=1.105.2 conda-forge::r-base=4.5.3 conda-forge::r-rmarkdown=2.31 conda-forge::r-knitr=1.51 conda-forge::r-ggplot2=4.0.3 conda-forge::r-dplyr=1.2.1 conda-forge::r-tidyr=1.3.2 conda-forge::r-jsonlite=2.0.0 conda-forge::r-plotly=4.12.1 conda-forge::r-dt=0.34.0 conda-forge::r-heatmaply=1.6.0'
 
     input:
     // Staged under its incoming name rather than a fixed one. MultiQC prefixes

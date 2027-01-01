@@ -1095,7 +1095,7 @@ whether the UMIs were worth including in the prep.
 | `-profile conda` | Create per-process Conda environments |
 | `-profile sge` | Submit to an SGE cluster (UCL Myriad/Kathleen/Young), with Singularity |
 | `-profile slurm` | Submit to a Slurm cluster, any site, with Singularity ([below](#running-on-a-slurm-cluster--profile-slurm)) |
-| `-profile tre` | Air-gapped running: disables Wave, pins every image to the offline bundle ([below](#running-without-internet-access-tre--air-gapped)) |
+| `-profile tre` | Air-gapped running: takes every image from the offline bundle ([below](#running-without-internet-access-tre--air-gapped)) |
 
 Add `-resume` to continue from cached results after an interruption or a
 parameter tweak:
@@ -1155,8 +1155,9 @@ points the Apptainer cache and temp directory at `$HOME/Scratch`.
   its own memory resource (`h_vmem`/`virtual_free`) alongside `-l mem=`. If the
   cluster rejects that as an unknown resource, set
   `executor.perJobMemLimit = true` or drop the extra directive.
-- **Wave** builds containers for the Conda-declared processes and needs outbound
-  HTTPS from the submit host.
+- **Outbound HTTPS from the submit host** is needed once per image, to pull it.
+  Apptainer writes each into the cache directory the profile sets and reuses it
+  after that.
 
 #### Building a HISAT2 index under `-profile sge`
 
@@ -1282,9 +1283,8 @@ Everything else comes from `conf/base.config` and is capped by `--max_cpus`,
   cores or less memory in `conf/base.config`. Do not switch to `--mem-per-cpu`:
   Slurm refuses it alongside `--mem`, which Nextflow always emits for a process
   that declares memory.
-- **Wave** builds containers for the Conda-declared processes and needs outbound
-  HTTPS from the submit host. Without it, use `-profile tre,slurm` and the
-  offline bundle.
+- **Outbound HTTPS from the submit host** is needed once per image, to pull it.
+  Without it, use `-profile tre,slurm` and the offline bundle.
 
 #### Building a HISAT2 index under `-profile slurm`
 
@@ -1324,10 +1324,9 @@ process.queue    = 'normal'
 ### Running without internet access (TRE / air-gapped)
 
 Trusted Research Environments, secure enclaves and air-gapped HPC block outbound
-network access, and the pipeline will not run there as configured: **Wave
-provisions several containers on the fly by contacting an external service at run
-time.** Nothing about that can be tuned: it has to be switched off, and every
-image supplied locally.
+network access, so every image has to be supplied locally: a run pulls 31 of
+them from quay.io and Seqera's public registry, and a blocked pull stops the
+step that needed it.
 
 > **The nf-prov plugin is a second thing to stage.** The RO-Crate is written on
 > every run (§4.8), so Nextflow resolves `nf-prov@1.7.0` on every run and
@@ -1394,10 +1393,10 @@ nextflow run main.nf -c $NXF_SINGULARITY_CACHEDIR/tre.config \
     --outdir results
 ```
 
-The `tre` profile disables Wave and pins the eight Conda-declared processes
-(DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR, GSEA, gProfiler,
-`--download_gmt`, and the Quarto report) to the images in the bundle. Combine it
-with whichever executor profile you need: `tre,sge` above, `tre,slurm` on a
+The `tre` profile turns Singularity on and Wave off. Each image in the bundle
+carries the name Nextflow looks for in `NXF_SINGULARITY_CACHEDIR`, so a run
+finds all 31 without being told about any of them. Combine it with whichever
+executor profile you need: `tre,sge` above, `tre,slurm` on a
 Slurm cluster, or `tre` alone for a local run.
 
 Verify the download before transferring it, since a truncated file this size
@@ -1429,17 +1428,16 @@ sha256sum -c rnaseq-flow-1.10.0-singularity.tar.sha256
 - **Do not use `-profile conda` in a TRE.** It resolves and installs
   environments at run time, which needs both Conda and reachable channels. The
   containers exist precisely to avoid that.
-- **The bundle is the only way to re-run a release's exact software.** Outside
-  it, the eight Conda-declared processes are built by Wave at run time from
-  their Conda specs, under a URL that is per-run and cannot be pulled again.
-  `wave.freeze` is deliberately not set, so those images are never pushed to a
-  registry and nothing pins them by digest. A run from 2026 and the same command
-  in 2028 will therefore resolve whatever the Conda channels hold then, and the
-  two are not guaranteed to be identical. Everything else is pinned: the other
-  29 processes name a fixed biocontainer tag, and `versions.yml` records the
-  version each tool actually reported, so a result states the software that
-  produced it even where it cannot recreate it. If you need a release to stay
-  re-runnable, keep its Singularity bundle.
+- **Every process names a fixed image, so a release stays re-runnable without
+  the bundle.** Of the 31 images, 23 are biocontainer tags. The eight processes
+  with no biocontainer to name (DESeq2, edgeR/tximport, DEXSeq, IsoformSwitchAnalyzeR, GSEA, gProfiler,
+  `--download_gmt` and the Quarto report) name an image built from their Conda
+  spec and frozen in Seqera's public registry, which does not expire and cannot
+  change underneath. Until 1 January 2027 those eight were built at run time
+  instead, under a URL that was per-run and could not be pulled again, so the
+  bundle was the only way back to a release's software. `versions.yml` still
+  records the version each tool reported. The bundle is now for running without
+  a network rather than for reproducing a release.
 
 If your environment has an internal container registry (Harbor, Artifactory,
 Nexus) rather than a shared filesystem, push the bundle's images there and
